@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neo Volleyball</title>
+<meta name="description" content="5v5 volleyball in VR. You play as an ape. In development for Meta Quest 3.">
+<meta name="theme-color" content="#F6ECDC">
+<link rel="icon" href="data:,">
+<link rel="preload" as="font" type="font/ttf" crossorigin href="./assets/09%20Fonts/Anton-Regular.ttf">
+<link rel="stylesheet" href="styles.css">
+<script>
+/* Entrances are only hidden while a script is there to play them. If app.js never runs, everything shows. */
+document.documentElement.classList.add('js');
+setTimeout(function () { if (!window.neoReady) document.documentElement.classList.remove('js'); }, 4000);
+</script>
+<script src="app.js" defer></script>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-arrow" viewBox="0 0 22 22"><path d="M2 11h16M11.5 4l7 7-7 7" fill="none" stroke="currentColor" stroke-width="3.2"/></symbol>
+  <symbol id="i-left" viewBox="0 0 22 22"><path d="M14.5 4l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="square"/></symbol>
+  <symbol id="i-right" viewBox="0 0 22 22"><path d="M7.5 4l7 7-7 7" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="square"/></symbol>
+  <symbol id="i-x" viewBox="0 0 22 22"><path d="M4 4l14 14M18 4L4 18" fill="none" stroke="currentColor" stroke-width="3.2"/></symbol>
+  <symbol id="i-discord" viewBox="0 2.85 24 18.3"><path fill="currentColor" d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></symbol>
+</svg>
+
+<header class="nav on-light" id="nav">
+  <div class="nav-bg"></div>
+  <div class="wrap nav-row">
+    <a class="word d" href="#top">Neo Volleyball</a>
+    <nav class="links" id="links" aria-label="Main">
+      <a href="#arenas">Arenas</a>
+      <a href="#balls">Balls</a>
+      <a href="#lodge">Lodge</a>
+      <a href="#gear">Moves &amp; Gear</a>
+      <span class="under" id="under" aria-hidden="true"></span>
+    </nav>
+    <button class="btn btn-line" data-soon="discord">Join Discord</button>
+    <button class="menu-btn" id="menu" aria-label="Menu" aria-expanded="false" aria-controls="links"><span aria-hidden="true"><i></i><i></i><i></i></span></button>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero on-light" id="hero" aria-label="Neo Volleyball">
+    <div class="wrap stage">
+      <h1 aria-label="Neo Volleyball"><span class="neo" data-rise aria-hidden="true">Neo</span><span class="vb" data-rise style="--d:108ms" aria-hidden="true">Volleyball</span></h1>
+      <div class="ape"><div class="ape-drift" id="apeDrift"><img id="ape" src="./assets/02%20Characters/Transparent%20cutouts/spike.png" width="563" height="598" alt="A blue ape in a number 7 jersey reaching up to spike the ball"></div></div>
+      <div class="pitch">
+        <p data-lines style="--d:420ms">You&rsquo;re an ape. Push off the floor to run and jump. Hit the ball with your palms. Play&nbsp;5v5.</p>
+        <div class="cta">
+          <div data-up style="--d:560ms"><button class="btn btn-main" data-soon="quest">Play on Quest 3</button></div>
+          <div data-up style="--d:640ms"><button class="btn btn-line" data-soon="discord">Join Discord</button></div>
+        </div>
+      </div>
+      <div class="reel" data-wipe style="--d:300ms"><div class="reel-in" id="reel"></div></div>
+    </div>
+    <div class="board on-dark">
+      <div class="wrap">
+        <div class="cells" id="clips" role="group" aria-label="Gameplay clips"></div>
+        <div class="deck-btns">
+          <button class="ib ib-main" id="toggle" aria-label="Pause clip"><span class="face"><span class="pp" aria-hidden="true"></span></span></button>
+          <button class="ib" id="sound" aria-label="Turn sound on" aria-pressed="false"><span class="face">
+            <svg class="spk" viewBox="0 0 24 24" aria-hidden="true"><path d="M1.5 8h4.8L13 2.5v19L6.3 16H1.5z" fill="currentColor"/><g class="waves" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"><path d="M16.2 7.8a5.6 5.6 0 010 8.4"/><path d="M19.5 4.8a10 10 0 010 14.4"/></g><path class="cut" d="M16 8.5l6.5 7M22.5 8.5l-6.5 7" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="square"/></svg>
+          </span></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="arenas on-dark" id="arenas">
+    <div class="wrap">
+      <div class="head arenas-head" data-watch>
+        <h2 data-rise>Pick your court</h2>
+        <div class="seg arena-seg" id="arenaTabs" role="group" aria-label="Arena" data-wipe style="--d:180ms"></div>
+      </div>
+      <div data-watch>
+        <div class="cams">
+          <div class="screen" id="arenaScreen" data-wipe style="--d:90ms"><div class="pan"></div></div>
+          <div class="rail" id="camRail" role="group" aria-label="Camera" data-up style="--d:260ms"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="balls on-dark" id="balls">
+    <div class="wrap">
+      <div class="head" data-watch>
+        <h2 data-rise>Signature balls</h2>
+        <div class="seg" id="ballViews" role="group" aria-label="View" data-wipe style="--d:240ms"></div>
+      </div>
+      <div class="arsenal" data-watch>
+        <div class="roster" id="roster" role="group" aria-label="Ball" data-wipe></div>
+        <div class="ballstage" id="ballStage" data-wipe style="--d:120ms">
+          <div class="bands" id="bands"></div>
+          <div class="balllayer" id="ballLayer"></div>
+          <div class="plate" aria-live="polite"><span class="mask"><b class="d" id="ballName"></b></span></div>
+          <div class="arrows">
+            <button class="ib prev" id="ballPrev" aria-label="Previous ball"><span class="face"><svg aria-hidden="true"><use href="#i-left"/></svg></span></button>
+            <button class="ib next" id="ballNext" aria-label="Next ball"><span class="face"><svg aria-hidden="true"><use href="#i-right"/></svg></span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="lodge on-light" id="lodge">
+    <div class="wrap">
+      <h2 data-watch data-rise>The Lodge</h2>
+      <div class="tour" data-watch>
+        <div class="screen" id="roomScreen" data-wipe><div class="pan"></div></div>
+        <div class="sign" aria-live="polite" data-up style="--d:260ms"><h3 class="mask"><span id="roomName"></span></h3><p class="mask"><span id="roomLine"></span></p></div>
+        <div class="arrows" data-up style="--d:340ms">
+          <button class="ib prev" id="roomPrev" aria-label="Previous room"><span class="face"><svg aria-hidden="true"><use href="#i-left"/></svg></span></button>
+          <button class="ib next" id="roomNext" aria-label="Next room"><span class="face"><svg aria-hidden="true"><use href="#i-right"/></svg></span></button>
+        </div>
+      </div>
+      <div data-watch><div class="rooms" id="rooms" role="group" aria-label="Room" data-wipe></div></div>
+    </div>
+  </section>
+
+  <section class="locker on-dark" id="gear" aria-label="Moves and gear">
+    <div class="wrap" data-watch>
+      <div class="case">
+        <div class="half moves on-light" data-wipe>
+          <h2 data-rise style="--d:120ms">Moves</h2>
+          <div class="seg" id="poses" role="group" aria-label="Move"></div>
+          <div class="posebox" id="posebox"><div class="drift" id="poseDrift"></div></div>
+        </div>
+        <div class="half wear" data-wipe style="--d:140ms">
+          <h2 data-rise style="--d:260ms">Gear</h2>
+          <div class="gears" id="gears" role="group" aria-label="Gear"></div>
+          <div class="worn" id="wornbox"><div class="drift" id="wornDrift"></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="end on-dark" aria-label="Get the game">
+    <div class="wrap" data-watch>
+      <div class="end-copy">
+        <h2 aria-label="See you on court"><span data-rise aria-hidden="true">See you</span><span data-rise style="--d:200ms" aria-hidden="true">on court</span></h2>
+        <div class="cta">
+          <div data-up style="--d:420ms"><button class="btn btn-main" data-soon="quest">Play on Quest 3</button></div>
+          <div data-up style="--d:500ms"><button class="btn btn-line" data-soon="discord">Join Discord</button></div>
+        </div>
+      </div>
+      <div class="waver" id="waver"><img id="waveApe" src="./assets/02%20Characters/Studio%20renders/latest-model-wave.png" width="1024" height="880" alt="A blue ape in a number 7 jersey waving"></div>
+    </div>
+  </section>
+</main>
+
+<footer class="on-dark">
+  <div class="wrap">
+    <a class="word d" href="#top">Neo Volleyball</a>
+    <p>In development for Meta Quest 3</p>
+  </div>
+</footer>
+
+<dialog id="soon" class="on-dark" aria-labelledby="soonTitle" aria-describedby="soonText">
+  <div class="soon-pic"><img id="soonPic" width="1280" height="720" alt=""></div>
+  <div class="soon">
+    <h3 id="soonTitle" data-step></h3>
+    <p id="soonText" data-step></p>
+    <div data-step><button class="btn btn-main" data-close autofocus>Got it</button></div>
+  </div>
+  <button class="ib x" data-close aria-label="Close"><span class="face"><svg aria-hidden="true"><use href="#i-x"/></svg></span></button>
+</dialog>
+
+</body>
+</html>
