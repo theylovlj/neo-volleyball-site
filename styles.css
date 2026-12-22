@@ -22,7 +22,7 @@
 }
 *{box-sizing:border-box;margin:0}
 html{background:var(--ink);-webkit-text-size-adjust:100%;scroll-padding-top:var(--nav)}
-body{font:600 20px/1.3 Barlow,"Arial Narrow",sans-serif;color:var(--paper);background:var(--ink);overflow-x:clip;-webkit-font-smoothing:antialiased}
+body{font:600 20px/1.3 Barlow,"Arial Narrow",sans-serif;color:var(--paper);background:var(--ink);overflow-x:hidden;overflow-x:clip;-webkit-font-smoothing:antialiased}
 img,video,canvas,svg{display:block}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
 a{color:inherit;text-decoration:none}
@@ -30,8 +30,8 @@ a{color:inherit;text-decoration:none}
 .jp{font-family:Dela,sans-serif;font-weight:400;line-height:1;user-select:none}
 .sr{position:absolute;width:1px;height:1px;overflow:clip;clip-path:inset(50%)}
 :focus-visible{outline:3px solid var(--focus,var(--amber));outline-offset:3px}
-section{position:relative;overflow-x:clip;contain:layout style}
-main{overflow-x:clip}
+section{position:relative;overflow-x:hidden;overflow-x:clip}
+main{overflow-x:hidden;overflow-x:clip}
 h2.d{font-size:clamp(40px,4.6vw,76px);transform:skewX(var(--skew));transform-origin:0 100%;white-space:nowrap;margin-left:-.055em}
 .bar{position:relative;display:flex;align-items:center;justify-content:space-between;gap:24px;padding-inline:var(--pad)}
 .side{font-size:clamp(24px,2.8vw,44px);color:var(--orange)}
@@ -77,7 +77,7 @@ h2.d{font-size:clamp(40px,4.6vw,76px);transform:skewX(var(--skew));transform-ori
 .key:focus-visible::after{outline:3px solid var(--focus,var(--amber));outline-offset:2px}
 .t{position:relative;z-index:2;display:block;font:700 19px/1 Barlow,sans-serif;text-align:center;white-space:nowrap;transition:transform .22s var(--in),color .22s var(--in)}
 .key[aria-pressed=true]{color:var(--ink);cursor:default}
-.mk{position:absolute;z-index:1;left:0;top:0;pointer-events:none;transform:skewX(var(--skew));transition:translate .42s var(--slide),width .42s var(--slide),height .42s var(--slide)}
+.mk{position:absolute;z-index:1;left:0;top:0;pointer-events:none;transform:skewX(var(--skew));transition:transform .42s var(--slide),width .42s var(--slide),height .42s var(--slide)}
 .mk.slab{background:var(--orange);box-shadow:0 var(--lip) 0 var(--orange-lip)}
 .mk.frame{z-index:3;box-shadow:inset 0 0 0 4px var(--orange)}
 @media (hover:hover){
@@ -107,7 +107,7 @@ h2.d{font-size:clamp(40px,4.6vw,76px);transform:skewX(var(--skew));transform-ori
 .links{position:relative;display:flex;height:100%;margin-left:auto}
 .links a{position:relative;z-index:1;display:flex;align-items:center;padding:0 20px;font-weight:700;font-size:20px;transition:color .2s var(--in)}
 .links a.on{color:var(--ink)}
-.ind{position:absolute;inset:0 auto 0 0;background:var(--orange);transform:skewX(var(--skew));clip-path:inset(100% 0 0);transition:translate .42s var(--slide),width .42s var(--slide),clip-path .3s var(--out)}
+.ind{position:absolute;inset:0 auto 0 0;background:var(--orange);transform:skewX(var(--skew));clip-path:inset(100% 0 0);transition:transform .42s var(--slide),width .42s var(--slide),clip-path .3s var(--out)}
 .ind.go{clip-path:inset(0)}
 @media (hover:hover){.links a:not(.on):hover{color:var(--orange)}}
 .links a:focus-visible{outline-offset:-6px}
@@ -118,8 +118,9 @@ h2.d{font-size:clamp(40px,4.6vw,76px);transform:skewX(var(--skew));transform-ori
 .menu[aria-expanded=true] i:last-child{transform:translateY(-5px) rotate(-45deg)}
 
 /* ---- cropped media: only the region x y w h of a source is ever inside the frame ---- */
-.shot{position:absolute;inset:0;overflow:clip;container-type:size}
-.shot>.crop{position:absolute;left:50%;top:50%;width:max(100cqw,100cqh*var(--ar));height:max(100cqh,100cqw/var(--ar));transform:translate(-50%,-50%);overflow:clip}
+.shot{position:absolute;inset:0;overflow:hidden;overflow:clip;container-type:size}
+.shot>.crop{position:absolute;left:50%;top:50%;width:100%;height:100%;transform:translate(-50%,-50%);overflow:hidden;overflow:clip}
+@supports (width:100cqw){.shot>.crop{width:max(100cqw,100cqh*var(--ar));height:max(100cqh,100cqw/var(--ar))}}
 .crop>*{position:absolute;max-width:none;width:calc(var(--sw)/var(--w)*100%);height:calc(var(--sh)/var(--h)*100%);left:calc(var(--x)/var(--w)*-100%);top:calc(var(--y)/var(--h)*-100%)}
 
 /* ---- seams ----
@@ -131,8 +132,9 @@ h2.d{font-size:clamp(40px,4.6vw,76px);transform:skewX(var(--skew));transform-ori
 .lodge,.pfp{padding-bottom:var(--gap)}
 
 /* ---- 1 hero ---- */
-.hero{height:100svh;min-height:600px;max-height:1120px;padding:var(--nav) 0 34px;display:flex;flex-direction:column;background:var(--paper);color:var(--ink);overflow:clip}
-.frames{position:relative;flex:1;min-height:0;container-type:size;background:var(--paper);clip-path:polygon(0 0,100% 0,100% calc(100% - var(--cut)),0 100%);--s:calc(100cqh*var(--lean))}
+.hero{height:100vh;height:100svh;min-height:600px;max-height:1120px;padding:var(--nav) 0 34px;display:flex;flex-direction:column;background:var(--paper);color:var(--ink);overflow:hidden;overflow:clip}
+.frames{position:relative;flex:1;min-height:0;container-type:size;background:var(--paper);clip-path:polygon(0 0,100% 0,100% calc(100% - var(--cut)),0 100%);--s:calc(min(60vh,540px)*var(--lean))}
+@supports (height:100cqh){.frames{--s:calc(100cqh*var(--lean))}}
 .burst{position:absolute;inset:0;background:var(--orange);clip-path:polygon(58% 0,100% 0,100% 100%,50% 100%)}
 .burst canvas{position:absolute;left:46%;top:0;width:54%;height:100%}
 .reel{position:absolute;inset:0;background:var(--ink);clip-path:polygon(0 0,calc(61% + var(--s)) 0,calc(61% - var(--s)) 100%,0 100%)}
@@ -165,7 +167,7 @@ h2.d{font-size:clamp(40px,4.6vw,76px);transform:skewX(var(--skew));transform-ori
 @keyframes openR{from{clip-path:polygon(115% 0,115% 0,115% 100%,100% 100%)}}
 @keyframes seam{from{transform:translateY(-101%)}}
 @keyframes leap{from{transform:translate(26%,96%)}}
-@keyframes hit{from{clip-path:inset(0 0 100% 0);translate:0 -34%}to{clip-path:inset(-10%)}}
+@keyframes hit{from{clip-path:inset(0 0 100% 0);transform:translateY(-34%) skewY(var(--rise))}to{clip-path:inset(-10%);transform:skewY(var(--rise))}}
 @keyframes slamL{from{transform:translateX(-140vw)}}
 @keyframes slamR{from{transform:translateX(110vw)}}
 
@@ -203,7 +205,7 @@ h2.d{font-size:clamp(40px,4.6vw,76px);transform:skewX(var(--skew));transform-ori
 .blade{position:absolute;z-index:4;top:0;bottom:0;left:0;width:26%;pointer-events:none;background:linear-gradient(90deg,var(--orange) 0 46%,transparent 46% 56%,var(--paper) 56% 72%,transparent 72% 82%,var(--ink) 82%);transform:translateX(-120%)}
 
 /* ---- 3 balls: the colour flood stops dead on the tray, and the tray's ink runs down to the seam ---- */
-.balls{color:var(--paper);background:var(--ink);height:calc(100svh - var(--nav));min-height:620px;max-height:1060px;display:flex;flex-direction:column;overflow:clip;--line:var(--paper)}
+.balls{color:var(--paper);background:var(--ink);height:calc(100vh - var(--nav));height:calc(100svh - var(--nav));min-height:620px;max-height:1060px;display:flex;flex-direction:column;overflow:hidden;overflow:clip;--line:var(--paper)}
 .floods,.floods i,.edge{position:absolute;inset:0;width:100%;height:100%}
 .balls .bar{z-index:5}
 .balls h2{-webkit-text-stroke:9px var(--ink);paint-order:stroke fill}
