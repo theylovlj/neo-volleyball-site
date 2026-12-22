@@ -133,8 +133,10 @@ h2.d{font-size:clamp(40px,4.6vw,76px);transform:skewX(var(--skew));transform-ori
 
 /* ---- 1 hero ---- */
 .hero{height:100vh;height:100svh;min-height:600px;max-height:1120px;padding:var(--nav) 0 34px;display:flex;flex-direction:column;background:var(--paper);color:var(--ink);overflow:hidden;overflow:clip}
-.frames{position:relative;flex:1;min-height:0;container-type:size;background:var(--paper);clip-path:polygon(0 0,100% 0,100% calc(100% - var(--cut)),0 100%);--s:calc(min(60vh,540px)*var(--lean))}
+.frames{position:relative;flex:1;min-height:0;container-type:size;background:var(--paper);overflow:hidden;--s:calc(min(60vh,540px)*var(--lean))}
 @supports (height:100cqh){.frames{--s:calc(100cqh*var(--lean))}}
+/* Solid paper wedge mask (no nested clip-path on hardware video layers, preventing black bleed behind NEO VOLLEYBALL). */
+.frames::after{content:"";position:absolute;inset:0;z-index:2;background:var(--paper);pointer-events:none;clip-path:polygon(-2px calc(100% + 2px),calc(100% + 2px) calc(100% - var(--cut)),calc(100% + 2px) calc(100% + 2px))}
 .burst{position:absolute;inset:0;background:var(--orange);clip-path:polygon(58% 0,100% 0,100% 100%,50% 100%)}
 .burst canvas{position:absolute;left:46%;top:0;width:54%;height:100%}
 .reel{position:absolute;inset:0;background:var(--ink);clip-path:polygon(0 0,calc(61% + var(--s)) 0,calc(61% - var(--s)) 100%,0 100%)}
