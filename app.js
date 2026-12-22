@@ -1,19 +1,17 @@
 'use strict';
-/* Neo Volleyball. No dependencies.
-   1 helpers   2 sliding groups   3 picture wipes   4 pointer drift   5 buttons   6 rise text and reveals
-   7 clips   8 arenas   9 balls   10 lodge   11 moves and gear   12 popup   13 nav   14 start */
+/* Neo Volleyball, direction B. No dependencies.
+   1 helpers   2 ink drawing   3 clips   4 arenas   5 balls   6 lodge   7 pfp studio   8 page */
 
 /* ---------- 1 helpers ---------- */
-const KIT = './assets/';
-const kit = p => encodeURI(KIT + p);
 const $ = id => document.getElementById(id);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const slug = s => s.toLowerCase().replace(/ /g, '-');
+const wrap = (i, n) => (i + n) % n;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const phone = matchMedia('(max-width:819px)');
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const wrapTo = (i, n) => (i + n) % n;
-
-const IN = 'cubic-bezier(.16,1,.3,1)';      // arrive fast, brake to a stop
-const OUT = 'cubic-bezier(.5,0,1,.7)';      // leave
+const LEAN = Math.tan(10 * Math.PI / 180);   /* sideways run of the one page slant, per px of height */
+const IN = 'cubic-bezier(.16,1,.3,1)', SLIDE = 'cubic-bezier(.55,0,.1,1)', OUT = 'cubic-bezier(.5,0,1,.7)';
 
 function el(tag, props = {}, ...kids) {
   const n = document.createElement(tag);
@@ -25,445 +23,362 @@ function el(tag, props = {}, ...kids) {
   n.append(...kids);
   return n;
 }
-function icon(id) {
-  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  const u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  u.setAttribute('href', '#' + id);
-  s.setAttribute('aria-hidden', 'true');
-  s.append(u);
-  return s;
-}
-/* Resolves when the animation ends, is cancelled, or motion is off. */
-function anim(node, frames, ms, easing = IN, more = {}) {
-  if (calm.matches) return Promise.resolve();
-  return node.animate(frames, { duration: ms, easing, ...more }).finished.catch(() => {});
-}
+/* Resolves when the animation ends or is cancelled. Skipped when motion is off. */
+const anim = (node, frames, ms, easing = IN, more = {}) => calm.matches ? Promise.resolve()
+  : node.animate(frames, { duration: ms, easing, ...more }).finished.catch(() => {});
 const ready = img => Promise.race([img.decode().catch(() => {}), wait(2500)]);
+const turns = new WeakMap();
+const turn = k => { const id = (turns.get(k) || 0) + 1; turns.set(k, id); return () => turns.get(k) === id; };
 
-/* ---------- 2 sliding groups ----------
-   A row or column of buttons with one slider that glides to the chosen one.
-   glide: 'bar' (thin line), 'frame' (outline) or 'copy' (solid, carries its own flipped labels). */
-const groups = [];
-function group(box, items, { make, pick, glide, spot = b => b }) {
-  const g = { cur: 0, set };
-  const btns = g.btns = items.map((it, i) => {
+/* Shows only the region x y w h of a source that is sw by sh. The replay labels sit outside every region. */
+function crop(c, node) {
+  const box = el('span', { className: 'crop' }, node), shot = el('span', { className: 'shot' }, box);
+  box.style.setProperty('--ar', c.w / c.h);
+  for (const k of ['sw', 'sh', 'x', 'y', 'w', 'h']) node.style.setProperty('--' + k, c[k]);
+  return shot;
+}
+/* Width of the page grid: the same left and right edge every section uses. */
+const gridW = () => { const n = $('nav'); return n.clientWidth - 2 * parseFloat(getComputedStyle(n).paddingLeft); };
+/* A set of keys where one is chosen. Arrow keys move. One marker slides to the chosen key:
+   'slab' fills the key under its label, 'frame' is an outline over a picture. */
+function group(box, items, make, pick, kind = 'slab') {
+  const btns = items.map((it, i) => {
     const b = make(it, i);
     b.type = 'button';
+    b.classList.add('key');
     b.setAttribute('aria-pressed', 'false');
     b.addEventListener('click', () => pick(i));
     box.append(b);
     return b;
   });
-  let ind, copy;
-  if (glide) {
-    ind = el('span', { className: 'glide ' + glide, 'aria-hidden': 'true' });
-    if (glide === 'copy') {
-      copy = el('span', { className: 'copy' }, ...btns.map(b => {
-        const c = el('span', { className: b.className });
-        c.append(...[...b.childNodes].map(n => n.cloneNode(true)));
-        return c;
-      }));
-      ind.append(copy);
-    }
-    box.append(ind);
-    new ResizeObserver(() => place(true)).observe(box);
-    groups.push(() => place(true));
-  }
-  function place(snap) {
-    const a = box.getBoundingClientRect(), t = spot(btns[g.cur]).getBoundingClientRect();
-    if (!a.width) return;
-    const x = t.left - a.left - box.clientLeft, y = t.top - a.top - box.clientTop;
-    ind.classList.toggle('snap', !!snap);
-    ind.style.width = t.width + 'px';
-    if (glide !== 'bar') ind.style.height = t.height + 'px';
-    ind.style.transform = `translate(${x}px,${y}px)`;
-    if (copy) {
-      copy.style.width = box.clientWidth + 'px';
-      copy.style.height = box.clientHeight + 'px';
-      copy.style.transform = `translate(${-x}px,${-y}px)`;
-    }
-    if (snap) { ind.offsetWidth; ind.classList.remove('snap'); }
-  }
-  function set(i) {
-    g.cur = i;
-    btns.forEach((b, n) => b.setAttribute('aria-pressed', String(n === i)));
-    if (ind) place(false);
-  }
+  let cur = 0;
+  const bar = el('span', { className: 'mk ' + kind, 'aria-hidden': 'true' });
+  const place = () => {
+    const b = btns[cur];
+    bar.style.width = b.offsetWidth + 'px';
+    bar.style.height = b.offsetHeight + 'px';
+    bar.style.translate = `${b.offsetLeft}px ${b.offsetTop}px`;
+  };
+  box.append(bar);
+  const fit = new ResizeObserver(() => { bar.style.transition = 'none'; place(); bar.offsetWidth; bar.style.transition = ''; });
+  [box, ...btns].forEach(n => fit.observe(n));
   box.addEventListener('keydown', e => {
-    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    const at = btns.indexOf(e.target.closest('button'));
+    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key], at = btns.indexOf(e.target.closest('button'));
     if (!d || at < 0) return;
     e.preventDefault();
-    e.stopPropagation();
-    const to = wrapTo(at + d, btns.length);
+    const to = wrap(at + d, btns.length);
     btns[to].focus({ preventScroll: true });
     pick(to);
   });
-  return g;
+  return { btns, set(i) { cur = i; btns.forEach((b, n) => b.setAttribute('aria-pressed', String(n === i))); place(); } };
 }
+const key = (t, ...more) => el('button', {}, el('i', { className: 'k' }), ...more, el('span', { className: 't' }, t));
+const segBtn = t => key(t);
 
-/* ---------- 3 picture wipes ----------
-   The new picture is uncovered on top of the old one by a solid edge, and both slide a little the same way.
-   A newer click always wins. */
-const turns = new WeakMap();
-const cover = { x: { 1: 'inset(0 0 0 100%)', '-1': 'inset(0 100% 0 0)' }, y: { 1: 'inset(100% 0 0 0)', '-1': 'inset(0 0 100% 0)' } };
-async function wipe(box, node, { dir = 1, axis = 'x', ms = 720, blade = true, delay = 0 } = {}) {
-  const id = (turns.get(box) || 0) + 1;
-  turns.set(box, id);
-  const img = node.querySelector('img');
-  if (img) await ready(img);
-  if (turns.get(box) !== id) return;
-  const old = [...box.children].filter(n => !n.classList.contains('blade'));
-  box.querySelectorAll(':scope>.blade').forEach(b => b.remove());
-  box.append(node);
-  if (!old.length || calm.matches) return old.forEach(n => n.remove());
-  const T = axis === 'x' ? 'translateX' : 'translateY', more = { delay, fill: 'backwards' };
-  const run = [anim(node, { clipPath: [cover[axis][dir], 'inset(0)'] }, ms, IN, more)];
-  const inner = node.firstElementChild;
-  if (inner && !node.classList.contains('crop')) run.push(anim(inner, { transform: [`${T}(${dir * 9}%)`, 'none'] }, ms, IN, more));
-  old.forEach(o => anim(o, { transform: ['none', `${T}(${dir * -5}%)`] }, ms, IN, { ...more, fill: 'both' }));
-  if (blade) {
-    const b = el('span', { className: 'blade' + (axis === 'y' ? ' flat' : '') });
-    const size = axis === 'x' ? box.clientWidth : box.clientHeight;
-    box.append(b);
-    run.push(anim(b, { transform: dir > 0 ? [`${T}(${size}px)`, `${T}(-14px)`] : [`${T}(-10px)`, `${T}(${size + 4}px)`] }, ms, IN, more).then(() => b.remove()));
-  }
-  await Promise.all(run);
-  old.forEach(n => n.remove());
-}
-const shot = (src, alt = '') => el('span', { className: 'shot' }, el('img', { src, alt }));
-
-/* Words leave upwards, the new ones rise from under the same line. */
-async function swapText(node, text) {
-  if (node.textContent === text) return;
-  const id = (turns.get(node) || 0) + 1;
-  turns.set(node, id);
-  if (node.textContent) await anim(node, { transform: 'translateY(-110%)' }, 110, OUT, { fill: 'forwards' });
-  if (turns.get(node) !== id) return;
-  node.textContent = text;
-  node.getAnimations().forEach(a => a.cancel());
-  anim(node, { transform: ['translateY(110%)', 'none'] }, 420);
-}
-
-/* ---------- 4 pointer drift ----------
-   Follows the mouse with a lag and settles back to zero when it leaves. x and y run from -1 to 1. */
-const canHover = matchMedia('(hover:hover) and (pointer:fine)');
-function drift(area, paint) {
-  let tx = 0, ty = 0, x = 0, y = 0, raf = 0, last = 0;
-  function run(now) {
-    const k = 1 - Math.exp(-Math.min(50, now - last) / 110);
-    last = now;
-    x += (tx - x) * k; y += (ty - y) * k;
-    const going = Math.abs(tx - x) + Math.abs(ty - y) > .002;
-    if (!going) { x = tx; y = ty; }
-    paint(x, y);
-    raf = going ? requestAnimationFrame(run) : 0;
-  }
-  const go = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(run); } };
-  area.addEventListener('pointermove', e => {
-    if (e.pointerType !== 'mouse' || calm.matches || !canHover.matches) return;
-    const r = area.getBoundingClientRect();
-    tx = Math.max(-1, Math.min(1, (e.clientX - r.left) / r.width * 2 - 1));
-    ty = Math.max(-1, Math.min(1, (e.clientY - r.top) / r.height * 2 - 1));
-    go();
-  });
-  area.addEventListener('pointerleave', () => { tx = ty = 0; go(); });
-  return () => paint(x, y);
-}
-function swipe(area, step) {
-  let sx = 0, sy = 0;
-  area.addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
-  area.addEventListener('touchend', e => {
-    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
-    if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
-  });
-}
-
-/* ---------- 5 buttons ----------
-   The page holds plain buttons. This adds the moving layers. */
-document.querySelectorAll('.btn').forEach(b => {
-  const text = b.textContent.trim();
-  const face = el('span', { className: 'face' });
-  if (b.classList.contains('btn-main')) {
-    face.append(
-      el('span', { className: 'slot' }, el('span', {}, text), el('span', { 'aria-hidden': 'true' }, text)),
-      ...(b.dataset.soon ? [el('span', { className: 'slot ico', 'aria-hidden': 'true' }, el('span', {}, icon('i-arrow')), el('span', {}, icon('i-arrow')))] : []));
-  } else {
-    face.append(icon('i-discord'), el('span', {}, text),
-      el('span', { className: 'fill', 'aria-hidden': 'true' }, icon('i-discord'), el('span', {}, text)));
-  }
-  b.setAttribute('aria-label', text);
-  b.replaceChildren(face);
-});
-
-/* ---------- 6 rise text and reveals ---------- */
-const pen = document.createElement('canvas').getContext('2d');
-/* Letters in their own boxes lose their kerning, so it is measured and put back. */
-function splitRise(node) {
-  if (node.classList.contains('split')) return;
-  const text = node.textContent.trim();
-  const target = node.matches('h2') ? el('span', { 'aria-hidden': 'true' }) : node;
-  if (target !== node) { node.setAttribute('aria-label', text); node.replaceChildren(target); }
-  pen.font = '200px Anton';
-  const w = s => pen.measureText(s).width;
-  let i = 0;
-  const parts = text.split(' ').map(word => {
-    const up = word.toUpperCase();
-    return el('span', { className: 'rise-word' }, ...[...word].map((c, n) => {
-      const kern = n ? (w(up[n - 1] + up[n]) - w(up[n - 1]) - w(up[n])) / 200 : 0;
-      return el('span', { style: { '--i': i++, 'margin-left': kern.toFixed(4) + 'em' } }, c);
-    }));
-  });
-  target.replaceChildren(...parts.flatMap((p, n) => n ? [' ', p] : [p]));
-  node.classList.add('split');
-}
-/* Finds the lines the browser chose, then puts each one behind its own edge. */
-function splitLines(node) {
-  if (node.classList.contains('split')) return;
-  const html = node.innerHTML, words = node.textContent.trim().split(/[ \n]+/);
-  node.replaceChildren(...words.flatMap(w => [el('span', {}, w), ' ']));
-  const lines = [];
-  let top = null;
-  for (const s of [...node.children]) {
-    if (top === null || Math.abs(s.offsetTop - top) > 4) { lines.push([]); top = s.offsetTop; }
-    lines.at(-1).push(s.textContent);
-  }
-  node.replaceChildren(...lines.map((l, i) => el('span', { className: 'line' }, el('span', { style: { '--i': i } }, l.join(' ') + ' '))));
-  node.classList.add('split');
-  node.whole = html;       // put back afterwards so the text can wrap again
-}
-const PARTS = '[data-rise],[data-wipe],[data-up],[data-lines]';
-function reveal(box) {
-  if (box.classList.contains('in')) return;
-  const parts = [...box.querySelectorAll(PARTS)];
-  if (box.matches(PARTS)) parts.push(box);
-  box.offsetWidth;
-  [box, ...parts].forEach(n => n.classList.add('in'));
-  setTimeout(() => [box, ...parts].forEach(n => {
-    n.classList.add('done');
-    if (n.whole) n.innerHTML = n.whole;
-  }), 2400);
-}
-const watched = new Set(document.querySelectorAll('[data-watch]'));
-const seen = new IntersectionObserver(list => list.forEach(e => { if (e.isIntersecting) show(e.target); }), { threshold: .12 });
-function show(box) { watched.delete(box); seen.unobserve(box); reveal(box); }
-/* Safety net: anything on screen, or already scrolled past, is shown even if the observer missed it. */
-function sweep() { for (const b of watched) if (b.getBoundingClientRect().top < innerHeight * .8) show(b); }
-
-/* ---------- 7 clips ----------
-   Each clip has its label in a different place, so each has its own region.
-   from: where it first starts. end: where it loops. */
-const CLIPS = [
-  { name: 'Spike', file: 'spike-replay.mp4', sw: 1280, sh: 912, x: 5, y: 0, w: 1269.3, h: 714, from: 10.45 },
-  { name: 'Finisher', file: 'finisher-midnight-snatch.mp4', sw: 1280, sh: 720, x: 73, y: 0, w: 1134.2, h: 638, from: 0, end: 9.7 },
-  { name: 'Signature balls', file: 'signature-balls-replay.mp4', sw: 1600, sh: 900, x: 110, y: 124, w: 1379.6, h: 776, from: 2.9 },
-];
-const crop = (c, node) => {
-  node.className = 'src';
-  for (const [k, v] of Object.entries({ sw: c.sw, sh: c.sh, x: c.x, y: c.y, w: c.w, h: c.h })) node.style.setProperty('--' + k, v);
-  return el('span', { className: 'shot' }, el('span', { className: 'crop' }, node));
+/* Slanted cut from one picture to the next, led by three hard bars. */
+const CUT = {
+  1: ['polygon(120% 0,120% 0,100% 100%,100% 100%)', 'polygon(-20% 0,120% 0,120% 100%,-40% 100%)'],
+  '-1': ['polygon(0 0,0 0,-20% 100%,-20% 100%)', 'polygon(-20% 0,140% 0,120% 100%,-20% 100%)'],
 };
-let clip = -1, wantPlay = !calm.matches, sound = false, reelSeen = true, reelTurn = 0;
-const vids = CLIPS.map(c => {
-  const v = el('video', { muted: true, playsInline: true, preload: 'none', loop: !c.end, 'aria-label': c.name + ' gameplay clip' });
+async function cutTo(box, img, dir = 1, bars = true, delay = 0) {
+  const live = turn(box);
+  await ready(img);
+  if (!live()) return;
+  const old = $$(':scope>.lay', box), lay = el('span', { className: 'lay' }, img);
+  box.append(lay);
+  if (!old.length) return;
+  const far = ['skewX(-10deg) translateX(-140%)', 'skewX(-10deg) translateX(440%)'];
+  if (bars && !calm.matches) {
+    const b = el('span', { className: 'blade' });
+    box.append(b);
+    anim(b, { transform: dir > 0 ? far.reverse() : far }, 440, SLIDE).then(() => b.remove());
+  }
+  anim(img, { transform: [`translateX(${dir * 8}%)`, 'none'] }, 540, IN, { delay });
+  old.forEach(o => anim(o, { transform: ['none', `translateX(${dir * -6}%)`] }, 440, SLIDE, { delay }));
+  await anim(lay, { clipPath: CUT[dir] }, 440, SLIDE, { delay, fill: 'backwards' });
+  old.forEach(o => o.remove());
+}
+
+/* ---------- 2 ink drawing ---------- */
+const seeded = s => () => (s = Math.imul(s ^ s >>> 15, 1 | s), s ^= s + Math.imul(s ^ s >>> 7, 61 | s), ((s ^ s >>> 14) >>> 0) / 4294967296);
+/* Focus lines: uneven wedges that run from the edges toward one point. */
+function focusLines(c, w, h, { x = .5, y = .5, hole = .6, color = '#0E1014', n = 150, seed = 7, fat = 1 } = {}) {
+  const r = seeded(seed), cx = w * x, cy = h * y, far = Math.hypot(w, h);
+  c.fillStyle = color;
+  c.beginPath();
+  for (let i = 0; i < n; i++) {
+    const a = (i + r() * .9) / n * Math.PI * 2, k = hole + r() * r() * .5, t = (.004 + r() * r() * .022) * fat;
+    const px = cx + Math.cos(a) * k * w * .5, py = cy + Math.sin(a) * k * h * .5;
+    c.moveTo(px, py);
+    c.lineTo(cx + Math.cos(a - t) * far, cy + Math.sin(a - t) * far);
+    c.lineTo(cx + Math.cos(a + t) * far, cy + Math.sin(a + t) * far);
+  }
+  c.fill();
+}
+/* Halftone: a turned grid of dots. size(u,v) gives 0 to 1. */
+function halftone(c, w, h, step, color, size) {
+  c.fillStyle = color;
+  c.beginPath();
+  for (let j = -1, row = 0; j * step * .5 < h + step; j++, row++) for (let i = -1; i * step < w + step; i++) {
+    const x = i * step + (row % 2 ? step / 2 : 0), y = j * step * .5, r = Math.min(1, Math.max(0, size(x / w, y / h))) * step * .52;
+    if (r > .5) { c.moveTo(x + r, y); c.arc(x, y, r, 0, 7); }
+  }
+  c.fill();
+}
+function paint(cv) {
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h || (cv.w === w && cv.h === h)) return;
+  cv.w = w; cv.h = h; cv.width = w; cv.height = h;
+  const c = cv.getContext('2d');
+  if (cv.dataset.tone) return halftone(c, w, h, 20, cv.dataset.tone, (u, v) => u * 1.05 - v * 1.15);
+  const [x, y] = cv.dataset.at.split(',').map(Number);
+  focusLines(c, w, h, { x, y, hole: +cv.dataset.hole, color: cv.dataset.lines });
+}
+const inkSize = new ResizeObserver(l => l.forEach(e => paint(e.target)));
+$$('canvas[data-lines],canvas[data-tone]').forEach(c => inkSize.observe(c));
+
+/* Calm auto-swap while a section is on screen. Pauses only when hovering the actual control bars (not the whole page), and resets after any click. */
+function autoCycle(section, ms, step, pauseEls = []) {
+  let seen = false, paused = false, timer = 0;
+  const stop = () => { clearInterval(timer); timer = 0; };
+  const start = () => {
+    stop();
+    if (!seen || paused || calm.matches || document.hidden) return;
+    timer = setInterval(() => { if (seen && !paused && !document.hidden) step(); }, ms);
+  };
+  new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) start(); else stop(); }, { threshold: .2 }).observe(section);
+  pauseEls.filter(Boolean).forEach(n => {
+    n.addEventListener('pointerenter', () => { paused = true; stop(); });
+    n.addEventListener('pointerleave', () => { paused = false; start(); });
+    n.addEventListener('focusin', () => { paused = true; stop(); });
+    n.addEventListener('focusout', e => { if (!n.contains(e.relatedTarget)) { paused = false; start(); } });
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); else start(); });
+  return { bump() { if (seen && !paused) start(); } };
+}
+
+/* ---------- 3 clips ----------
+   from: where the clip starts. end: where it advances to the next clip. quiet: the file has no sound. */
+const CLIPS = [
+  { name: 'Spike', file: 'spike-replay.mp4', sw: 1280, sh: 912, x: 5, y: 0, w: 1269.3, h: 714, from: 10.45, quiet: true },
+  { name: 'Finisher', file: 'finisher-midnight-snatch.mp4', sw: 1280, sh: 720, x: 73, y: 0, w: 1134.2, h: 638, from: 0, end: 8.5 },
+  { name: 'Signature balls', file: 'signature-balls-replay.mp4', sw: 1600, sh: 900, x: 110, y: 124, w: 1379.6, h: 776, from: 2.9, end: 10.5 },
+];
+let clip = -1, playing = !calm.matches, loud = false, reelSeen = true, clipAdvancing = false;
+const reel = $('reel');
+const vids = CLIPS.map((c, idx) => {
+  const v = el('video', { muted: true, playsInline: true, preload: 'none', loop: false, 'aria-label': c.name + ' gameplay clip' });
   v.setAttribute('muted', '');
   v.setAttribute('playsinline', '');
+  v.addEventListener('ended', () => {
+    if (clip === idx && playing && reelSeen && !calm.matches) showClip(wrap(clip + 1, CLIPS.length));
+  });
+  if (c.end) v.addEventListener('timeupdate', () => {
+    if (clip === idx && v.currentTime >= c.end && !clipAdvancing) {
+      clipAdvancing = true;
+      if (playing && reelSeen && !calm.matches) showClip(wrap(clip + 1, CLIPS.length));
+      else { v.currentTime = c.from; clipAdvancing = false; }
+    }
+  });
   const box = crop(c, v);
-  $('reel').append(box);
-  return { v, box, bar: el('i') };
+  reel.append(box);
+  return { v, box };
 });
-const clipTabs = group($('clips'), CLIPS, {
-  make: (c, i) => el('button', { className: 'cell d', style: { '--n': i } }, vids[i].bar, el('span', {}, c.name)),
-  pick: i => { wantPlay = true; play(i); },
-});
-function load(i) { if (!vids[i].v.src) vids[i].v.src = kit('08 Gameplay/' + CLIPS[i].file) + '#t=' + CLIPS[i].from; }
-function play(i) {
-  const c = CLIPS[i], { v, box } = vids[i];
-  if (i !== clip) {
-    const was = clip, dir = i > was ? 1 : -1, id = ++reelTurn;
+const clipTabs = group($('clips'), CLIPS, c => key(c.name), i => { playing = true; showClip(i); });
+async function showClip(i) {
+  const c = CLIPS[i], { v, box } = vids[i], was = clip;
+  clipAdvancing = false;
+  if (i !== was) {
+    const live = turn(reel), dir = i > was ? 1 : -1;
     clip = i;
     clipTabs.set(i);
-    if (v.src) v.currentTime = c.from; else load(i);
-    v.muted = !sound;
+    if (v.src) v.currentTime = c.from; else v.src = `assets/video/${c.file}#t=${c.from}`;
     if (was < 0) box.classList.add('on');
     else {
-      const old = vids[was];
-      old.v.pause();
-      old.bar.style.transformOrigin = 'right';
-      const from = old.bar.style.transform || 'scaleX(0)';
-      old.bar.style.transform = 'scaleX(0)';
-      anim(old.bar, { transform: [from, 'scaleX(0)'] }, 140, OUT).then(() => { old.bar.style.transformOrigin = ''; });
-      vids.forEach(o => { o.box.classList.toggle('under', o === old); if (o !== old) o.box.classList.remove('on'); });
-      old.box.classList.remove('on');
-      const framed = v.readyState >= 2 && !v.seeking ? Promise.resolve() : new Promise(r => { v.addEventListener('loadeddata', r, { once: true }); v.addEventListener('seeked', r, { once: true }); });
-      Promise.race([framed, wait(900)]).then(async () => {
-        if (id !== reelTurn) return;
-        box.classList.remove('under');
+      vids[was].v.pause();
+      vids.forEach((o, n) => { o.box.classList.toggle('under', n === was); o.box.classList.remove('on'); });
+      const framed = v.readyState >= 2 && !v.seeking ? 0 : new Promise(r => ['loadeddata', 'seeked'].forEach(e => v.addEventListener(e, r, { once: true })));
+      Promise.race([framed, wait(1200)]).then(async () => {
+        if (!live()) return;
         box.classList.add('on');
-        const size = $('reel').clientWidth, blade = el('span', { className: 'blade' });
-        $('reel').append(blade);
-        anim(blade, { transform: dir > 0 ? [`translateX(${size}px)`, 'translateX(-14px)'] : ['translateX(-10px)', `translateX(${size + 4}px)`] }, 720).then(() => blade.remove());
-        anim(box.firstElementChild, { transform: [`translateX(${dir * 9}%)`, 'none'] }, 720);
-        await anim(box, { clipPath: [cover.x[dir], 'inset(0)'] }, 720);
-        if (id === reelTurn) old.box.classList.remove('under');
+        const b = el('span', { className: 'blade' }), far = ['skewX(-10deg) translateX(-140%)', 'skewX(-10deg) translateX(440%)'];
+        reel.append(b);
+        anim(b, { transform: dir > 0 ? far.reverse() : far }, 620, SLIDE).then(() => b.remove());
+        await anim(box, { clipPath: CUT[dir] }, 620, SLIDE);
+        if (live()) vids[was].box.classList.remove('under');
       });
     }
   }
-  if (wantPlay && reelSeen) v.play().catch(() => {});
-  else v.preload = 'auto';
+  v.muted = !loud;
+  if (playing && reelSeen) v.play().catch(() => {}); else { v.pause(); v.preload = 'auto'; }
   mark();
 }
+const setIcon = (b, id) => b.querySelector('use').setAttribute('href', '#' + id);
 function mark() {
-  $('toggle').classList.toggle('paused', !wantPlay);
-  $('toggle').setAttribute('aria-label', wantPlay ? 'Pause clip' : 'Play clip');
-  $('sound').setAttribute('aria-pressed', String(sound));
-  $('sound').setAttribute('aria-label', sound ? 'Turn sound off' : 'Turn sound on');
+  const quiet = !!CLIPS[clip].quiet, s = $('sound');
+  setIcon($('toggle'), playing ? 'i-pause' : 'i-play');
+  $('toggle').setAttribute('aria-label', playing ? 'Pause clip' : 'Play clip');
+  setIcon(s, loud && !quiet ? 'i-sound' : 'i-mute');
+  s.setAttribute('aria-disabled', String(quiet));
+  s.setAttribute('aria-label', quiet ? 'This clip has no sound' : loud ? 'Turn sound off' : 'Turn sound on');
 }
-$('toggle').onclick = () => {
-  wantPlay = !wantPlay;
-  if (wantPlay) play(clip); else { vids[clip].v.pause(); mark(); }
-};
-$('sound').onclick = () => { sound = !sound; vids[clip].v.muted = !sound; mark(); };
+$('toggle').onclick = () => { playing = !playing; showClip(clip); };
+$('sound').onclick = () => { if (!CLIPS[clip].quiet) { loud = !loud; vids[clip].v.muted = !loud; mark(); } };
 new IntersectionObserver(([e]) => {
   reelSeen = e.isIntersecting;
   if (clip < 0) return;
-  if (!reelSeen) vids[clip].v.pause(); else if (wantPlay) play(clip);
-}).observe($('reel'));
-(function tick() {
-  if (clip >= 0 && reelSeen) {
-    const { v, bar } = vids[clip], c = CLIPS[clip], len = c.end || v.duration;
-    if (c.end && v.currentTime >= c.end) v.currentTime = 0;
-    /* measured from where the clip started, so the line always begins empty */
-    if (len) bar.style.transform = `scaleX(${Math.min(1, wrapTo(v.currentTime - c.from, len) / len).toFixed(4)})`;
-  }
-  requestAnimationFrame(tick);
-})();
+  if (!reelSeen) vids[clip].v.pause(); else if (playing) vids[clip].v.play().catch(() => {});
+}).observe(reel);
 
-/* ---------- 8 arenas ---------- */
-const ARENAS = ['Beacon Harbor', 'Moonfall Sanctuary', 'Observatory Valley'];
-const CAMS = [['Wide', 'wide'], ['Overview', 'overview'], ['Endline', 'endline'], ['Court north', 'court-north']];
-let arena = 0, cam = 1;
-const camSrc = (a, c) => kit(`03 Arenas/${ARENAS[a]}/${CAMS[c][1]}.png`);
-const arenaTabs = group($('arenaTabs'), ARENAS, { glide: 'copy', make: a => el('button', { className: 'tab' }, el('span', {}, a)), pick: i => drawArena(i, cam) });
-const camTabs = group($('camRail'), CAMS, {
-  glide: 'frame',
-  make: ([name]) => el('button', { className: 'cam' }, el('span', { className: 'lift' }, el('span', { className: 'shot thumbs' }), el('b', {}, name))),
-  pick: i => drawArena(arena, i),
+/* ---------- 4 arenas ---------- */
+const ARENAS = [['Beacon Harbor', '港'], ['Moonfall Sanctuary', '月'], ['Observatory Valley', '谷']];
+const CAMS = ['Wide', 'Overview', 'Endline', 'Court north'];
+const camSrc = (a, c) => `assets/arenas/${slug(ARENAS[a][0])}-${slug(CAMS[c])}.webp`;
+const stage = $('stage');
+let arena = -1, cam = 0, arenaStep = 0, arenaPair = 0;
+const pens = document.createElement('canvas').getContext('2d');
+const widthOf = t => { pens.font = '100px Anton'; return pens.measureText(t.toUpperCase()).width / 100; };
+const arenaTabs = group($('panels'), ARENAS, ([name, sign]) => el('button', { className: 'panel', 'aria-label': name },
+  el('span', { className: 'pan' }), el('span', { className: 'mark' }, el('span', { className: 'jp', lang: 'ja', 'aria-hidden': 'true' }, sign), el('span', { className: 'd' }, name))),
+  i => { arenaStep = 0; drawArena(i, arenaPair * 2); arenaAuto.bump(); });
+/* Fast lively rhythm: slices 2 camera angles per arena (1.8s each = 3.6s per map), then slides straight to 02 -> 03 -> 01, alternating pairs so all 4 angles show. */
+const arenaAuto = autoCycle($('arenas'), 1800, () => {
+  if (arena < 0) return;
+  arenaStep++;
+  if (arenaStep < 2) {
+    drawArena(arena, arenaPair * 2 + arenaStep);
+  } else {
+    arenaStep = 0;
+    const nextA = wrap(arena + 1, ARENAS.length);
+    if (nextA === 0) arenaPair = (arenaPair + 1) % 2;
+    drawArena(nextA, arenaPair * 2);
+  }
 });
-function drawArena(a, c, first) {
-  if (!first && a === arena && c === cam) return;
-  const swap = first || a !== arena, dir = swap ? (a > arena ? 1 : -1) : (c > cam ? 1 : -1);
+/* The three courts share one frame. Moving the slanted gutters opens one and folds the others. */
+function layPanels() {
+  const tall = phone.matches, open = tall ? 72 : 76, shut = (100 - open) / 2, W = stage.clientWidth, H = stage.clientHeight, g = tall ? 300 / H : 300 / W,
+    k = tall ? W * .025 / H * 100 : H * LEAN / 2 / W * 100;   /* the gutters lean exactly like every button */
+  let at = 0;
+  arenaTabs.btns.forEach((p, i) => {
+    const a = at, b = at += i === arena ? open : shut, mid = (a + b) / 2;
+    const s = i ? a + g : -20, e = i < 2 ? b - g : 120, ks = i ? k : 0, ke = i < 2 ? k : 0;
+    p.style.clipPath = tall ? `polygon(0 ${s + ks}%,100% ${s - ks}%,100% ${e - ke}%,0 ${e + ke}%)` : `polygon(${s + ks}% 0,${e + ke}% 0,${e - ke}% 100%,${s - ks}% 100%)`;
+    p.querySelector('.pan').style.transform = tall ? `translateY(${mid - 50}%)` : `translateX(${mid - 50}%)`;
+    p.querySelector('.mark').style[tall ? 'top' : 'left'] = mid + '%';
+    p.querySelector('.mark').style[tall ? 'left' : 'top'] = '';
+  });
+}
+function arenaSize(idx) {
+  const t = `0${idx + 1} ${ARENAS[idx][0]}`;
+  return Math.min(gridW() * .97 / (widthOf(t) + .24), phone.matches ? 999 : innerHeight * .24, 250);
+}
+function fitArena() {
+  const maxSlot = Math.max(...ARENAS.map((_, i) => arenaSize(i)));
+  stage.style.setProperty('--slot', maxSlot.toFixed(1) + 'px');
+  stage.style.setProperty('--name', arenaSize(arena).toFixed(1) + 'px');
+}
+function drawArena(a, c) {
+  if (a === arena && c === cam) return;
+  const first = arena < 0, swap = a !== arena, dir = (swap ? (a > arena || (arena === ARENAS.length - 1 && a === 0)) : c > cam) ? 1 : -1;
+  const oldCam = cam;
   arena = a; cam = c;
   arenaTabs.set(a);
-  camTabs.set(c);
-  if (swap) camTabs.btns.forEach((b, i) => wipe(b.querySelector('.thumbs'), shot(camSrc(a, i)), { dir, blade: false, delay: i * 45 }));
-  wipe($('arenaScreen').firstElementChild, shot(camSrc(a, c), `${ARENAS[a]}, ${CAMS[c][0].toLowerCase()} camera`), { dir, axis: swap || innerWidth < 1100 ? 'x' : 'y' });
+  if (first || c !== oldCam) arenaTabs.btns.forEach((p, i) => {
+    if (first || i === a) cutTo(p.querySelector('.pan'), el('img', { src: camSrc(i, c), alt: '', decoding: 'async' }), dir, !first);
+    else p.stale = true;
+  });
+  else if (arenaTabs.btns[a].stale) { arenaTabs.btns[a].stale = false; cutTo(arenaTabs.btns[a].querySelector('.pan'), el('img', { src: camSrc(a, c), alt: '', decoding: 'async' }), dir, false); }
+  /* Quietly warm just the next camera angle so the upcoming cut is instant without decoding 12 images at once. */
+  const nextC = c + 1 < CAMS.length ? c + 1 : 0, nextA = c + 1 < CAMS.length ? a : wrap(a + 1, ARENAS.length);
+  new Image().src = camSrc(nextA, nextC);
+  if (!swap) return;
+  layPanels();
+  $$('.sname').forEach(async box => {
+    const live = turn(box), old = box.firstElementChild;
+    if (old) await anim(old, { transform: ['none', `translateX(${dir * -110}vw)`] }, 190, OUT, { fill: 'forwards' });
+    if (!live()) return;
+    fitArena();
+    const line = el('span', {}, el('span', { className: 'no' }, '0' + (a + 1)), ARENAS[a][0]);
+    box.replaceChildren(line);
+    if (!first) anim(line, { transform: [`translateX(${dir * 100}vw)`, 'none'] }, 640);
+  });
 }
-const look = screen => drift(screen, (x, y) => { screen.firstElementChild.style.transform = `translate(${x * -1.6}%,${y * -1.6}%) scale(1.04)`; });
-look($('arenaScreen'));
-swipe($('arenaScreen'), d => drawArena(arena, wrapTo(cam + d, CAMS.length)));
 
-/* ---------- 9 balls ----------
-   bx by br: centre and radius of the ball inside its close-up. mid: where the ball is across the match still. */
+/* ---------- 5 balls ----------
+   Close-ups only, starting with Doomseed. tint: the colour that floods the stage. */
 const BALLS = [
-  { name: 'Black Wick', bx: .498, by: .492, br: .396, mid: 800, tint: '#E8412F' },
-  { name: 'Crown Flash', bx: .500, by: .501, br: .416, mid: 800, tint: '#5C9DF7' },
-  { name: 'Doomseed', bx: .499, by: .483, br: .416, mid: 820, tint: '#FFD044' },
-  { name: 'Drill Lance', bx: .505, by: .500, br: .380, mid: 770, tint: '#A4DC2C' },
-  { name: 'Dune Clasp', bx: .497, by: .500, br: .420, mid: 560, tint: '#E0552F' },
-  { name: 'Spiral Drive', bx: .500, by: .500, br: .406, mid: 800, tint: '#FAA823' },
-  { name: 'Thousand Volts', bx: .500, by: .500, br: .406, mid: 810, tint: '#9B7DFF' },
-  { name: 'Wavebreak', bx: .501, by: .499, br: .418, mid: 960, tint: '#3CC8F4' },
+  { name: 'Doomseed', sign: '滅', tint: '#6A2BC4', shade: '#5219A3' },
+  { name: 'Black Wick', sign: '黒', tint: '#E0281E', shade: '#B81710' },
+  { name: 'Crown Flash', sign: '閃', tint: '#2F5BFF', shade: '#1D42D0' },
+  { name: 'Drill Lance', sign: '槍', tint: '#6FA314', shade: '#568209' },
+  { name: 'Dune Clasp', sign: '砂', tint: '#B5740F', shade: '#945B04' },
+  { name: 'Spiral Drive', sign: '渦', tint: '#F2641A', shade: '#CC4A08' },
+  { name: 'Thousand Volts', sign: '雷', tint: '#D98200', shade: '#B56A00' },
+  { name: 'Wavebreak', sign: '波', tint: '#0C93A8', shade: '#07748A' },
 ];
-const VIEWS = ['Close-up', 'In flight', 'On court'];
-let ball = 1, view = 0, ballTurn = 0;
-const layer = $('ballLayer'), bands = $('bands');
-const orb = (b, alt) => el('span', { className: 'orb', style: { '--bx': b.bx, '--by': b.by, '--br': b.br } },
-  el('img', { src: kit(`05 Signature Balls/Close-ups/${slug(b.name)}.png`), alt }));
-const ballTabs = group($('roster'), BALLS, { glide: 'copy', make: b => el('button', { className: 'rowb d' }, orb(b, ''), el('span', {}, b.name)), pick: i => drawBall(i, view) });
-const viewTabs = group($('ballViews'), VIEWS, { glide: 'copy', make: v => el('button', { className: 'tab' }, el('span', {}, v)), pick: i => drawBall(ball, i) });
-
-/* The label ends 115px down the 900px still. The crop starts at 124, so it can never show. */
-function still(b) {
-  const s = $('ballStage'), h = 776, w = Math.min(1600, h * s.clientWidth / s.clientHeight);
-  return crop({ sw: 1600, sh: 900, x: Math.max(0, Math.min(1600 - w, b.mid - w / 2)), y: 124, w, h },
-    el('img', { src: kit(`08 Gameplay/Stills/${slug(b.name)}.png`), alt: b.name + ' ball in a match' }));
+const balls = $('balls'), ring = $('ring'), hold = $('hold');
+const orbSrc = b => `assets/balls/${slug(b.name)}.webp`;
+let ball = -1;
+const film = group($('film'), BALLS, b => key(b.name, el('img', { src: orbSrc(b), alt: '' })), i => { drawBall(i); ballAuto.bump(); });
+const makeOrb = b => el('span', { className: 'orb' }, el('img', { src: orbSrc(b), alt: b.name + ' ball, close up' }));
+const leaveOrb = d => ({ transform: ['translate(-50%,-50%)', `translate(calc(-50% + ${d * -95}vw),-50%) rotate(${d * -200}deg)`] });
+const arriveOrb = d => ({ transform: [`translate(calc(-50% + ${d * 95}vw),-60%) rotate(${d * 300}deg)`, 'translate(-50%,-50%)'] });
+function fitBall() {
+  const words = BALLS[ball].name.split(' '), w = gridW() * .97, h = ring.clientHeight;
+  const widest = Math.max(...words.map(widthOf)) + .12;
+  const two = words.length > 1, fs = Math.min(w / widest, two ? h * (innerWidth < 600 ? .34 : .5) : h * .66);
+  ring.style.setProperty('--fs', fs.toFixed(1) + 'px');
+  /* Always show the ball's Kanji cleanly in the top-right corner on desktop (for both 1-word and 2-word balls). */
+  const ks = two ? Math.min(h * .38, 180) : Math.min(h * .28, 140);
+  ring.style.setProperty('--ks', ks.toFixed(1) + 'px');
 }
-const flight = b => el('img', { className: 'flight', src: kit(`05 Signature Balls/In flight/${slug(b.name)}.png`), width: 900, height: 420, alt: b.name + ' ball in flight with its trail' });
-
-/* How each view leaves and arrives. d is 1 for the next ball, -1 for the one before. */
-const LEAVE = [
-  d => ({ transform: `translateX(${d * -150}%) rotate(${d * -110}deg)` }),
-  () => ({ transform: 'translateX(115%)' }),
-  d => ({ clipPath: d > 0 ? 'inset(0 100% 0 0)' : 'inset(0 0 0 100%)' }),
-];
-const ARRIVE = [
-  d => ({ transform: [`translateX(${d * 150}%) rotate(${d * 160}deg)`, 'none'] }),
-  () => ({ transform: ['translateX(-70%)', 'none'], clipPath: ['inset(0 0 0 60%)', 'inset(0)'] }),
-  d => ({ clipPath: [cover.x[d], 'inset(0)'] }),
-];
-const SLANT = 'polygon(40% 0,75% 0,60% 100%,25% 100%)';
-const BAND = { 1: 'polygon(75% 0,75% 0,60% 100%,60% 100%)', '-1': 'polygon(40% 0,40% 0,25% 100%,25% 100%)' };
-let bandTint = '';
-function drawBand(tint, dir) {
-  if (tint === bandTint) return;
-  bandTint = tint;
-  const old = [...bands.children];
-  if (!tint) return old.forEach(o => anim(o, { clipPath: BAND[-dir] }, 130, OUT, { fill: 'forwards' }).then(() => o.remove()));
-  const b = el('i', { style: { background: tint } });
-  bands.append(b);
-  anim(b, { clipPath: [BAND[dir], SLANT] }, 520).then(() => old.forEach(o => o.remove()));
+async function drawBall(i, d) {
+  if (i === ball) return;
+  const first = ball < 0, live = turn(ring), b = BALLS[i];
+  d = d || (i > ball ? 1 : -1);
+  ball = i;
+  film.set(i);
+  const node = makeOrb(b), old = [...hold.children];
+  await ready(node.querySelector('img'));
+  if (!live()) return;
+  const fl = $('floods'), f = el('i', { style: { background: b.tint } }), under = [...fl.children];
+  fl.append(f);
+  if (first) under.forEach(n => n.remove());
+  else anim(f, { clipPath: CUT[d] }, 460, SLIDE).then(() => under.forEach(n => n.remove()));
+  $('ballLive').textContent = b.name;
+  balls.style.setProperty('--shade', b.shade);
+  const names = $$('.bname');
+  if (!first) await Promise.all([
+    ...old.map(o => anim(o, leaveOrb(d), 160, OUT, { fill: 'forwards' })),
+    ...names.flatMap(n => [...n.children].map((s, k) => anim(s, { translate: ['0', `${(k ? 1 : -1) * 110}vw`] }, 160, OUT, { fill: 'forwards' }))),
+    anim($('kanji'), { clipPath: ['inset(0)', 'inset(0 0 100% 0)'] }, 160, OUT, { fill: 'forwards' }),
+  ]);
+  if (!live()) return;
+  hold.replaceChildren(node);
+  fitBall();
+  $('kanji').textContent = b.sign;
+  $('kanji').getAnimations().forEach(a => a.cancel());
+  names.forEach(n => n.replaceChildren(...b.name.split(' ').map(t => el('span', {}, t))));
+  if (first) return;
+  anim(node, arriveOrb(d), 520);
+  anim($('kanji'), { clipPath: ['inset(100% 0 0 0)', 'inset(0)'] }, 500);
+  names.forEach(n => [...n.children].forEach((s, k) => anim(s, { translate: [`${(k ? 1 : -1) * 100}vw`, '0'] }, 480, IN, { delay: k * 45, fill: 'backwards' })));
 }
-async function drawBall(i, v, dir) {
-  const first = !layer.children.length && !ballTurn;
-  if (!first && i === ball && v === view) return;
-  dir = dir || (i === ball ? (v > view ? 1 : -1) : (i > ball ? 1 : -1));
-  const id = ++ballTurn, b = BALLS[i];
-  ball = i; view = v;
-  document.querySelector('.arsenal').style.setProperty('--accent', b.tint);
-  ballTabs.set(i);
-  viewTabs.set(v);
-  swapText($('ballName'), b.name);
-  const node = v === 0 ? orb(b, b.name + ' ball, close up') : v === 1 ? flight(b) : still(b);
-  node.dataset.view = v;
-  await ready(node.matches('img') ? node : node.querySelector('img'));
-  if (id !== ballTurn) return;
-  const old = [...layer.children];
-  await Promise.all(old.map(o => anim(o, LEAVE[o.dataset.view](dir), 110, OUT, { fill: 'forwards' })));
-  if (id !== ballTurn) return;
-  old.forEach(o => o.remove());
-  layer.append(node);
-  paintBall();
-  drawBand(v === 0 ? b.tint : '', dir);
-  if (!first) anim(node, ARRIVE[v](dir), 380);
-}
-const stepBall = d => drawBall(wrapTo(ball + d, BALLS.length), view, d);
+const stepBall = d => { drawBall(wrap(ball + d, BALLS.length), d); ballAuto.bump(); };
 $('ballPrev').onclick = () => stepBall(-1);
 $('ballNext').onclick = () => stepBall(1);
-const paintBall = drift($('ballStage'), (x, y) => {
-  layer.style.transform = view === 0 ? `translate(${x * 18}px,${y * 12}px) rotateX(${y * -5}deg) rotateY(${x * 7}deg) rotate(${x * 7}deg)`
-    : view === 1 ? `translate(${x * 14}px,${y * 9}px)` : `translate(${x * -9}px,${y * -5}px) scale(1.04)`;
-  bands.style.transform = `translateX(${x * -14}px)`;
-});
-swipe($('ballStage'), stepBall);
-$('balls').addEventListener('keydown', e => {
-  const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-  if (d) { e.preventDefault(); e.stopPropagation(); stepBall(d); }
-});
-/* Left and right also work with nothing focused while the balls fill the screen. */
-document.addEventListener('keydown', e => {
-  if (document.activeElement !== document.body || !/^Arrow(Left|Right)$/.test(e.key)) return;
-  const r = $('ballStage').getBoundingClientRect(), mid = innerHeight / 2;
-  if (r.top < mid && r.bottom > mid) stepBall(e.key === 'ArrowRight' ? 1 : -1);
-});
-/* The match stills are big, so they are fetched when the section is close. */
-new IntersectionObserver(([e], o) => {
-  if (!e.isIntersecting) return;
-  o.disconnect();
-  BALLS.forEach(b => { new Image().src = kit(`05 Signature Balls/In flight/${slug(b.name)}.png`); new Image().src = kit(`08 Gameplay/Stills/${slug(b.name)}.png`); });
-}, { rootMargin: '300px' }).observe($('balls'));
+function swipe(area, step) {
+  let x = 0, y = 0;
+  area.addEventListener('touchstart', e => { x = e.touches[0].clientX; y = e.touches[0].clientY; }, { passive: true });
+  area.addEventListener('touchend', e => {
+    const dx = e.changedTouches[0].clientX - x, dy = e.changedTouches[0].clientY - y;
+    if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+  });
+}
+swipe(ring, stepBall);
+const ballAuto = autoCycle(balls, 2800, () => { if (ball >= 0) drawBall(wrap(ball + 1, BALLS.length), 1); }, [$('film'), ring.querySelector('.arrows')]);
 
-/* ---------- 10 lodge ---------- */
+/* ---------- 6 lodge ---------- */
 const ROOMS = [
   ['Main Hall', 'lodge-interior', 'Leaderboards on the wall. Shops down the halls.'],
   ['Balcony', 'balcony-view', 'Watch the match from up here.'],
@@ -472,194 +387,316 @@ const ROOMS = [
   ['Style Hall', 'style-hall', 'Styles and abilities.'],
   ['Party Desk', 'party-desk', 'Lobbies and quick play.'],
 ];
-let room = 0;
-const roomSrc = i => kit(`04 Lodge/${ROOMS[i][1]}.png`);
-const roomTabs = group($('rooms'), ROOMS, {
-  glide: 'frame', spot: b => b.firstElementChild,
-  make: ([name], i) => el('button', { className: 'room' }, el('span', { className: 'pic' }, el('span', { className: 'lift' }, el('img', { src: roomSrc(i), alt: '' }))), el('b', {}, name)),
-  pick: i => drawRoom(i),
-});
-function drawRoom(i, dir = i > room ? 1 : -1, first) {
-  if (!first && i === room) return;
+let room = -1;
+const posts = group($('posts'), ROOMS, ([n]) => key(n), i => { drawRoom(i); lodgeAuto.bump(); });
+function drawRoom(i, d = i > room ? 1 : -1) {
+  if (i === room) return;
+  const first = room < 0, [name, file, line] = ROOMS[i];
   room = i;
-  roomTabs.set(i);
-  swapText($('roomName'), ROOMS[i][0]);
-  swapText($('roomLine'), ROOMS[i][2]);
-  wipe($('roomScreen').firstElementChild, shot(roomSrc(i), ROOMS[i][0] + ' in the Lodge'), { dir, ms: 800 });
+  posts.set(i);
+  cutTo($('room'), el('img', { src: `assets/lodge/${file}.webp`, alt: name + ' in the Lodge', decoding: 'async' }), d);
+  [[$('roomName'), name], [$('roomLine'), line]].forEach(([n, t], k) => {
+    n.textContent = t;
+    if (!first) anim(n, { clipPath: ['inset(0 100% 0 0)', 'inset(0)'], transform: ['translateX(-24px)', 'none'] }, 520, IN, { delay: 160 + k * 70, fill: 'backwards' });
+  });
 }
-const stepRoom = d => drawRoom(wrapTo(room + d, ROOMS.length), d);
+const stepRoom = d => { drawRoom(wrap(room + d, ROOMS.length), d); lodgeAuto.bump(); };
 $('roomPrev').onclick = () => stepRoom(-1);
 $('roomNext').onclick = () => stepRoom(1);
-look($('roomScreen'));
-swipe($('roomScreen'), stepRoom);
+swipe($('view'), stepRoom);
+const lodgeAuto = autoCycle($('lodge'), 2800, () => { if (room >= 0) drawRoom(wrap(room + 1, ROOMS.length), 1); }, [$('posts'), $('view').querySelector('.arrows')]);
 
-/* ---------- 11 moves and gear ----------
-   ph: height on the page. pr: width over height. */
-const POSES = [
-  ['Spike', 'spike', '560px', .942, 'spiking the ball'], ['Block', 'block', '560px', .817, 'blocking with both arms up'],
-  ['Dig', 'dig', '520px', 1.134, 'digging the ball low'], ['Celebrate', 'celebrate', '490px', 1.381, 'celebrating with a fist up'],
-  ['Game Face', 'portrait', '560px', 1.196, 'staring you down'],
+/* ---------- 7 pfp studio ----------
+   at: centre x and top y of the character in its picture, then scale and top y on the 1024 canvas.
+   Every scale is big enough to run the body past the bottom edge, so no cut line shows. */
+const S = 1024;
+const GEAR = [
+  ['Crown', 'crown', [440, 73, 1.32, 82]],
+  ['Angel wings', 'angel-wings', [452, 130, 1.68, 236]],
+  ['Dragon wings', 'dragon-wings', [462, 164, 1.72, 262]],
+  ['Crown + Wings', 'crown-angel-wings', [452, 148, 1.66, 240]],
+  ['Headphones + Dragon', 'headphones-dragon-wings', [424, 189, 1.72, 262]],
+  ['Headphones + Shades', 'headphones-prism-shades', [440, 122, 1.46, 92]],
+  ['Captain Crown + Chain', 'captain-crown-chain', [470, 125, 1.66, 152]],
+  ['Gold chain', 'gold-chain', [440, 53, 1.36, 84]],
+  ['Headphones', 'headphones', [440, 151, 1.44, 104]],
+  ['Prism shades', 'prism-shades', [440, 174, 1.48, 112]],
+  ['Round shades', 'round-shades', [440, 174, 1.48, 112]],
+  ['Star shades', 'star-shades', [440, 174, 1.48, 112]],
+  ['Volleyball pendant', 'volleyball-pendant', [440, 53, 1.42, 84]],
+  ['Blue Jersey', 'blue-front', [440, 73, 1.54, 100]],
+  ['Red Jersey', 'red-front', [440, 73, 1.54, 100]],
+  ['Wave', 'latest-model-wave', [478, 92, 1.24, 158]],
 ];
-let pose = -1, worn = -1;
-const poseTabs = group($('poses'), POSES, { glide: 'copy', make: ([n]) => el('button', { className: 'tab' }, el('span', {}, n)), pick: drawPose });
-/* One leaves, then the next one arrives, in the same spot. */
-async function trade(box, node, leave, arrive, ms) {
-  const id = (turns.get(box) || 0) + 1;
-  turns.set(box, id);
-  await ready(node);
-  if (turns.get(box) !== id) return;
-  const old = [...box.children];
-  if (leave) await Promise.all(old.map(o => anim(o, leave, 120, OUT, { fill: 'forwards' })));
-  if (turns.get(box) !== id) return;
-  box.replaceChildren(node);
-  if (old.length) anim(node, arrive, ms);
+const poly = (c, color, ...pts) => { c.fillStyle = color; c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); c.fill(); };
+const fillAll = (c, color) => { c.fillStyle = color; c.fillRect(0, 0, S, S); };
+/* A spiky impact star */
+function star(c, color, x, y, r, n, seed, dip = .55) {
+  const k = seeded(seed), pts = [];
+  for (let i = 0; i < n * 2; i++) { const a = i / n * Math.PI, q = i % 2 ? r * dip * (.8 + k() * .3) : r * (.72 + k() * .5); pts.push([x + Math.cos(a) * q, y + Math.sin(a) * q]); }
+  poly(c, color, ...pts);
 }
-function drawPose(i) {
-  if (i === pose) return;
-  pose = i;
-  poseTabs.set(i);
-  const [, file, ph, pr, what] = POSES[i];
-  const n = el('img', { className: 'pose', src: kit(`02 Characters/Transparent cutouts/${file}.png`), alt: 'Blue ape ' + what, 'data-pose': file, style: { '--ph': ph, '--pr': pr } });
-  trade($('poseDrift'), n, { transform: 'translateY(60%)', clipPath: 'inset(0 0 60% 0)' },
-    { transform: ['scale(.92) translateY(18px)', 'none'], clipPath: ['inset(70% 0 0 0)', 'inset(0)'] }, 560);
+/* edge: the colour of the thick line drawn round the character on this backdrop */
+const DROPS = [
+  { name: 'Shonen Orange Slash', short: 'Orange Slash', edge: '#F6ECDC', draw(c) {
+    fillAll(c, '#FA7921');
+    poly(c, '#FAA823', [0, 0], [560, 0], [0, 720]);
+    halftone(c, S, S, 34, '#C93F00', (u, v) => u * .9 + v * .9 - .98);
+    poly(c, '#0E1014', [-40, 900], [1064, 250], [1064, 520], [-40, 1100]);
+    poly(c, '#F6ECDC', [-40, 838], [1064, 188], [1064, 218], [-40, 872]);
+    poly(c, '#E0261F', [-40, 940], [1064, 300], [1064, 336], [-40, 1000]);
+    poly(c, '#F6ECDC', [560, 0], [596, 0], [0, 768], [0, 720]);
+  } },
+  { name: 'Moonfall Midnight', short: 'Moonfall', edge: '#F6ECDC', draw(c) {
+    const r = seeded(21);
+    fillAll(c, '#1C1650');
+    poly(c, '#2A2175', [0, 0], [S, 0], [S, 300], [0, 640]);
+    for (let i = 0; i < 46; i++) { const x = r() * S, y = r() * 700, q = 3 + r() * 9; poly(c, '#F6ECDC', [x, y - q * 1.6], [x + q * .5, y], [x, y + q * 1.6], [x - q * .5, y]); }
+    c.fillStyle = '#F6ECDC'; c.beginPath(); c.arc(590, 400, 372, 0, 7); c.fill();
+    c.save(); c.beginPath(); c.arc(590, 400, 372, 0, 7); c.clip(); halftone(c, S, S, 26, '#D9C6A8', (u, v) => u * .8 + v * 1.5 - 1.05); c.restore();
+    poly(c, '#3C2F96', [0, 700], [230, 540], [420, 760], [660, 600], [1024, 800], [1024, 1024], [0, 1024]);
+    poly(c, '#120E36', [0, 860], [180, 760], [420, 900], [760, 740], [1024, 900], [1024, 1024], [0, 1024]);
+    for (let i = 0; i < 34; i++) { const x = r() * S, y = r() * S, a = r() * 6, q = 12 + r() * 16; c.save(); c.translate(x, y); c.rotate(a); c.fillStyle = i % 3 ? '#FF9EC6' : '#FF6FA8'; c.beginPath(); c.moveTo(-q, 0); c.quadraticCurveTo(0, -q, q, 0); c.quadraticCurveTo(0, q * .55, -q, 0); c.fill(); c.restore(); }
+  } },
+  { name: 'Harbor Blue', short: 'Harbor Blue', edge: '#F6ECDC', draw(c) {
+    fillAll(c, '#37B3F2');
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, b = a + Math.PI / 12; poly(c, '#7FD2FA', [512, 470], [512 + Math.cos(a) * 1500, 470 + Math.sin(a) * 1500], [512 + Math.cos(b) * 1500, 470 + Math.sin(b) * 1500]); }
+    for (let j = 0; j < 7; j++) for (let i = -1; i < 7; i++) {
+      const x = i * 176 + (j % 2 ? 88 : 0) + 40, y = 690 + j * 58;
+      [['#F6ECDC', 96], ['#123A9C', 86], ['#F6ECDC', 62], ['#2F5BFF', 52], ['#F6ECDC', 28], ['#123A9C', 18]].forEach(([k, q]) => { c.fillStyle = k; c.beginPath(); c.arc(x, y, q, 0, 7); c.fill(); });
+    }
+  } },
+  { name: 'Crimson Finisher', short: 'Crimson', edge: '#F6ECDC', draw(c) {
+    fillAll(c, '#A80F12');
+    focusLines(c, S, S, { hole: .3, color: '#0E1014', n: 90, seed: 5, fat: 2.6, y: .46 });
+    star(c, '#0E1014', 512, 470, 560, 19, 12);
+    star(c, '#E0261F', 512, 470, 500, 19, 12);
+    star(c, '#FA7921', 512, 470, 390, 19, 12);
+    star(c, '#FAA823', 512, 470, 290, 19, 12);
+  } },
+  { name: 'Manga Halftone', short: 'Halftone', edge: '#FFFFFF', draw(c) {
+    fillAll(c, '#F6ECDC');
+    halftone(c, S, S, 30, '#0E1014', (u, v) => Math.hypot(u - .5, v - .45) * 1.75 - .36);
+    poly(c, '#0E1014', [0, 0], [300, 0], [0, 210]);
+    poly(c, '#E0261F', [328, 0], [372, 0], [0, 262], [0, 231]);
+    poly(c, '#0E1014', [1024, 1024], [700, 1024], [1024, 800]);
+    poly(c, '#E0261F', [672, 1024], [628, 1024], [1024, 748], [1024, 779]);
+  } },
+  { name: 'Speedlines Dark', short: 'Speedlines', edge: '#FA7921', draw(c) {
+    fillAll(c, '#0E1014');
+    focusLines(c, S, S, { hole: .5, color: '#F6ECDC', n: 170, seed: 9, fat: 1.25, y: .46 });
+    focusLines(c, S, S, { hole: .72, color: '#FA7921', n: 34, seed: 31, fat: 1.7, y: .46 });
+  } },
+];
+const STAMPS = ['None', 'ACED!', 'Stripe'];
+const look = { gear: 0, drop: 0, stamp: 0, place: 0, shape: 0 };
+const pics = GEAR.map(([, f]) => el('img', { src: `assets/gear/${f}.webp`, alt: '' }));
+const aced = el('img', { src: 'assets/cutouts/aced-gold.webp', alt: '' });
+const layer = () => el('canvas', { width: S, height: S });
+const dropArt = [], bodyArt = [];
+function backdrop(i) {
+  if (!dropArt[i]) { dropArt[i] = layer(); DROPS[i].draw(dropArt[i].getContext('2d')); }
+  return dropArt[i];
 }
-const GEAR = ['Crown', 'Angel wings', 'Dragon wings', 'Gold chain', 'Headphones', 'Prism shades', 'Star shades'];
-const gearTabs = group($('gears'), GEAR, {
-  glide: 'frame',
-  make: g => el('button', { className: 'gear' }, el('span', { className: 'face' }, el('img', { src: kit(`07 UI and Signs/Gear icons/${slug(g)}.png`), width: 128, height: 128, alt: '' }), g)),
-  pick: drawGear,
-});
-function drawGear(i) {
-  if (i === worn) return;
-  worn = i;
-  gearTabs.set(i);
-  trade($('wornDrift'), el('img', { src: kit(`02 Characters/Studio renders/${slug(GEAR[i])}.png`), width: 880, height: 800, alt: 'Ape wearing ' + GEAR[i].toLowerCase() }),
-    null, { transform: ['scale(.94)', 'none'] }, 280);
+/* The character with a thick ink line, then a second line in the backdrop's edge colour. */
+function body(g, edge) {
+  const key = g + edge;
+  if (bodyArt[key]) return bodyArt[key];
+  const [cx, top, k, y] = GEAR[g][2], img = pics[g], base = layer(), b = base.getContext('2d');
+  const H = S + 240, tall = el('canvas', { width: S, height: H }), t = tall.getContext('2d');
+  base.height = H;
+  b.imageSmoothingQuality = 'high';
+  b.drawImage(img, 512 - cx * k, y - top * k, img.naturalWidth * k, img.naturalHeight * k);
+  const flat = color => { const f = el('canvas', { width: S, height: H }), c = f.getContext('2d'); c.drawImage(base, 0, 0); c.globalCompositeOperation = 'source-in'; c.fillStyle = color; c.fillRect(0, 0, S, H); return f; };
+  const ringed = (f, r, n) => { for (let a = 0; a < n; a++) t.drawImage(f, Math.cos(a / n * Math.PI * 2) * r, Math.sin(a / n * Math.PI * 2) * r); };
+  ringed(flat(edge), 19, 16);
+  ringed(flat('#0E1014'), 8, 12);
+  t.drawImage(base, 0, 0);
+  const keys = Object.keys(bodyArt);
+  if (keys.length > 8) delete bodyArt[keys[0]];
+  return bodyArt[key] = tall;
 }
-/* Scaled from the bottom edge, and only pushed down, so the cut edge of the art stays hidden. */
-const lean = (area, node, far) => drift(area, (x, y) => { node.style.transform = `translate(${x * far}px,${(y + 1) * 3}px) scale(1.03)`; });
-lean($('posebox').parentElement, $('poseDrift'), 8);
-lean($('wornbox').parentElement, $('wornDrift'), 7);
-drift(document.querySelector('.end'), (x, y) => { $('waver').style.transform = `translate(${x * 10}px,${y * 5}px)`; });
-
-/* ---------- 12 popup ---------- */
-const SOON = {
-  quest: ['Coming soon', 'Neo Volleyball is still in development for Meta Quest 3. There is no store page yet.', 'team-coastal-breeze', 'Five apes in team jerseys on a beach court'],
-  discord: ['Join Discord', 'The server isn\u2019t open yet. The invite will be right here when it is.', 'team-moonfall', 'Five apes in team jerseys on a court at night'],
+function stamp(c, kind, place, slide = 0) {
+  if (!kind) return;
+  c.save();
+  if (kind === 1) {
+    const w = 640, h = w * 291 / 946;
+    c.translate(512 + slide, place ? 838 : 168);
+    c.drawImage(aced, -w / 2, -h / 2, w, h);
+  } else {
+    c.translate(512 + slide, place ? 838 : 178);
+    c.rotate(-.09);
+    c.fillStyle = '#F6ECDC'; c.fillRect(-900, -84, 1800, 168);
+    c.fillStyle = '#FA7921'; c.fillRect(-900, -74, 1800, 148);
+    c.fillStyle = '#0E1014'; c.fillRect(-900, -58, 1800, 116);
+    c.transform(1, 0, -.14, 1, 0, 0);
+    c.font = '96px Anton'; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillStyle = '#F6ECDC';
+    c.fillText('NEO VOLLEYBALL', 0, 41);
+    c.fillStyle = '#FA7921';
+    for (const s of [-1, 1]) for (let i = 0; i < 6; i++) c.fillRect(s * (330 + i * 34) - 9, -30, 18, 60);
+  }
+  c.restore();
+}
+/* t runs 0 to 1. from is the look being replaced. The export calls this with t at 1. */
+function compose(c, L, t = 1, from = null) {
+  const go = 1 - Math.pow(1 - t, 4), room = l => l.stamp && !l.place ? 116 : 0;
+  c.clearRect(0, 0, S, S);
+  if (from && from.drop !== L.drop && t < 1) {
+    c.drawImage(backdrop(from.drop), 0, 0);
+    const x = -300 + go * 1700;
+    c.save(); c.beginPath(); c.moveTo(-400, 0); c.lineTo(x, 0); c.lineTo(x - 300, S); c.lineTo(-700, S); c.closePath(); c.clip();
+    c.drawImage(backdrop(L.drop), 0, 0); c.restore();
+    poly(c, '#0E1014', [x, 0], [x + 46, 0], [x - 254, S], [x - 300, S]);
+  } else c.drawImage(backdrop(L.drop), 0, 0);
+  const fresh = from && from.gear !== L.gear ? (1 - go) * 1100 : 0, a = from ? room(from) : room(L);
+  c.drawImage(body(L.gear, DROPS[L.drop].edge), fresh, a + (room(L) - a) * go);
+  const newStamp = from && (from.stamp !== L.stamp || from.place !== L.place);
+  stamp(c, L.stamp, L.place, newStamp ? (go - 1) * 1100 : 0);
+}
+const glass = $('pfpCanvas').getContext('2d'), mini = $('pfpMini').getContext('2d');
+mini.imageSmoothingQuality = 'high';
+function show(L, t, from) {
+  compose(glass, L, t, from);
+  mini.drawImage($('pfpCanvas'), 0, 0, 112, 112);
+}
+let shown = null, artReady = false;
+async function drawPfp(change = {}) {
+  const from = shown && { ...shown };
+  Object.assign(look, change);
+  shown = { ...look };
+  gearTabs.set(look.gear); dropTabs.set(look.drop); stampTabs.set(look.stamp); placeTabs.set(look.place); shapeTabs.set(look.shape);
+  $('places').classList.toggle('off', !look.stamp);
+  placeTabs.btns.forEach(b => { b.disabled = !look.stamp; });
+  $('glass').classList.toggle('round', !!look.shape);
+  $('pfpNow').textContent = GEAR[look.gear][0];
+  $('pfpCanvas').setAttribute('aria-label', `Your PFP: ${GEAR[look.gear][0]} on ${DROPS[look.drop].name}`);
+  const live = turn(glass), L = { ...look };
+  await Promise.all([ready(pics[L.gear]), L.stamp === 1 ? ready(aced) : 0, document.fonts.load('96px Anton')]);
+  if (!live()) return;
+  artReady = true;
+  if (!from || calm.matches) return show(L);
+  body(L.gear, DROPS[L.drop].edge);
+  const t0 = performance.now();
+  (function step(now) {
+    if (!live()) return;
+    const t = Math.min(1, Math.max(0, now - t0) / 560);
+    show(L, t, from);
+    if (t < 1) requestAnimationFrame(step);
+  })(t0);
+}
+/* Small pictures reuse the big ones: 'at' says where the character is. */
+const gearTabs = group($('gears'), GEAR, ([name, f, [cx, top, k]], i) => {
+  const wave = f === 'latest-model-wave', w = wave ? 1024 : 880, z = (k > 1.6 ? 1.42 : k > 1.3 ? 1.5 : 1.3) * (wave ? 1.16 : 1);
+  return el('button', { 'aria-label': name }, el('span', { className: 'face' }, el('span', { className: 'pic' }, el('span', { className: 'un' }, el('img', { src: `assets/gear/${f}.webp`, alt: '', loading: 'lazy', style: { width: z * 100 + '%', left: 50 - cx / w * z * 100 + '%', top: 8 - top / w * z * 100 + '%' } }))),
+    el('span', { className: 'nm' }, el('span', {}, name.replace('Headphones', 'Phones').replace('Captain Crown + Chain', 'Captain').replace('Volleyball pendant', 'Pendant')))));
+}, i => drawPfp({ gear: i }), 'frame');
+const dropTabs = group($('drops'), DROPS, d => el('button', { 'aria-label': d.name }, el('span', { className: 'face' }, el('span', { className: 'pic' }, el('canvas', { width: 300, height: 220 })), el('span', { className: 'nm' }, el('span', {}, d.short)))), i => drawPfp({ drop: i }), 'frame');
+const stampTabs = group($('stamps'), STAMPS, segBtn, i => drawPfp({ stamp: i }));
+const placeTabs = group($('places'), ['Top', 'Bottom'], segBtn, i => drawPfp({ place: i }));
+const shapeTabs = group($('shapes'), ['Square', 'Circle'], segBtn, i => drawPfp({ shape: i }));
+look.place = 1;
+$('dice').onclick = () => {
+  const other = (n, cur) => (cur + 1 + Math.floor(Math.random() * (n - 1))) % n;
+  drawPfp({ gear: other(GEAR.length, look.gear), drop: other(DROPS.length, look.drop), stamp: Math.floor(Math.random() * 3), place: Math.floor(Math.random() * 2) });
 };
-const box = $('soon');
-let closing = false;
-async function openSoon(kind) {
-  if (box.open) return;
-  const [title, text, pic, alt] = SOON[kind];
-  $('soonTitle').textContent = title;
-  $('soonText').textContent = text;
-  $('soonPic').alt = alt;
-  $('soonPic').src = kit(`02 Characters/Team scenes/${pic}.png`);
-  await ready($('soonPic'));
-  if (box.open) return;
-  document.documentElement.style.setProperty('--bar', innerWidth - document.documentElement.clientWidth + 'px');
-  box.showModal();
-  box.classList.add('opening');
-  anim(box, { transform: ['scale(.94)', 'none'] }, 320);
-  anim(box, { opacity: [0, 1] }, 70, 'linear');
-  anim($('soonPic'), { transform: ['scale(1.12)', 'none'] }, 700);
-  box.querySelectorAll('[data-step]').forEach((n, i) =>
-    anim(n, { transform: ['translateY(34px)', 'none'], clipPath: ['inset(0 -8px 100% -8px)', 'inset(-8px)'] }, 420, IN, { delay: 40 + i * 30, fill: 'backwards' }));
+/* Drawn fresh at full size, so a download in the middle of a transition is still finished art. */
+async function pfpBlob() {
+  await Promise.all([ready(pics[look.gear]), ready(aced), document.fonts.load('96px Anton')]);
+  const out = layer();
+  compose(out.getContext('2d'), look);
+  return new Promise((yes, no) => out.toBlob(b => b ? yes(b) : no(new Error('empty picture')), 'image/png'));
 }
-async function closeSoon() {
-  if (!box.open || closing) return;
-  closing = true;
-  box.classList.replace('opening', 'closing');
-  await anim(box, { transform: ['none', 'scale(.96)'], opacity: [1, 1, 0] }, 140, OUT, { fill: 'forwards' });
-  box.close();
+const saveText = $('save').querySelector('.face>span');
+$('save').onclick = async () => {
+  try {
+    const url = URL.createObjectURL(await pfpBlob()), a = el('a', { href: url, download: 'neo-volleyball-pfp.png' });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    saveText.textContent = 'Saved';
+  } catch { saveText.textContent = 'Try again'; }
+  const live = turn(saveText);
+  await wait(1800);
+  if (live()) saveText.textContent = 'Download PNG';
+};
+
+/* ---------- 8 page ---------- */
+const seen = new IntersectionObserver(l => l.forEach(e => {
+  if (!e.isIntersecting) return;
+  seen.unobserve(e.target);
+  e.target.classList.add('in');
+  setTimeout(() => e.target.classList.add('done'), 1300);
+}), { threshold: .1 });
+$$('[data-watch]').forEach(n => seen.observe(n));
+
+/* Pictures for a section are fetched shortly before it scrolls in. */
+function near(id, run) {
+  const o = new IntersectionObserver(([e]) => { if (e.isIntersecting) { o.disconnect(); run(); } }, { rootMargin: '900px 0px' });
+  o.observe($(id));
 }
-box.addEventListener('close', () => { closing = false; box.classList.remove('opening', 'closing'); box.getAnimations().forEach(a => a.cancel()); });
-box.addEventListener('cancel', e => { e.preventDefault(); closeSoon(); });
-box.addEventListener('click', e => {
-  const r = box.getBoundingClientRect();
-  const outside = e.target === box && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
-  if (outside || e.target.closest('[data-close]')) closeSoon();
-});
-document.querySelectorAll('[data-soon]').forEach(b => b.addEventListener('click', () => {
-  if (b.dataset.soon === 'discord') window.open('https://discord.gg/7DsqPawPYX', '_blank', 'noopener,noreferrer');
-  else openSoon(b.dataset.soon);
+const links = $$('#links a');
+/* One marker slides along the nav to the section on screen, and folds away over the hero and the end. */
+const markNav = () => {
+  const a = links.find(n => n.classList.contains('on')), m = $('ind');
+  if (a) { if (!m.classList.contains('go')) { m.style.transition = 'clip-path .4s ' + IN; } m.style.width = a.offsetWidth + 'px'; m.style.translate = a.offsetLeft + 'px 0'; m.offsetWidth; m.style.transition = ''; }
+  m.classList.toggle('go', !!a);
+};
+const here = new IntersectionObserver(l => l.forEach(e => links.forEach(a => { if (a.hash === '#' + e.target.id) a.classList.toggle('on', e.isIntersecting); markNav(); })), { rootMargin: '-50% 0px -49% 0px' });
+links.forEach(a => here.observe(document.querySelector(a.hash)));
+
+const shutMenu = () => { $('links').classList.remove('open'); $('menu').setAttribute('aria-expanded', 'false'); };
+$('menu').onclick = () => $('menu').setAttribute('aria-expanded', String($('links').classList.toggle('open')));
+addEventListener('keydown', e => { if (e.key === 'Escape') shutMenu(); });
+
+/* In-page links use a speed cut: bars cover the screen, the page jumps, the bars leave. */
+$$('a[href^="#"]').forEach(a => a.addEventListener('click', async e => {
+  e.preventDefault();
+  shutMenu();
+  const cut = a.hash === '#arenas' ? document.documentElement.clientWidth * .05 + 13 : 0;
+  const top = a.hash === '#top' ? 0 : document.querySelector(a.hash).getBoundingClientRect().top + scrollY + cut - $('nav').offsetHeight;
+  const live = turn(document), box = $('speedcut'), bars = [...box.children];
+  history.replaceState(null, '', a.hash === '#top' ? ' ' : a.hash);
+  if (calm.matches) return scrollTo(0, top);
+  box.style.visibility = 'visible';
+  const T = x => `translateX(${x}%) skewX(-10deg)`;
+  await Promise.all(bars.map((b, i) => anim(b, { transform: [T(-110), T(0)] }, 230, OUT, { delay: i * 45, fill: 'both' })));
+  scrollTo(0, top);
+  if (!live()) return;
+  await Promise.all(bars.map((b, i) => anim(b, { transform: [T(0), T(110)] }, 480, IN, { delay: (2 - i) * 55, fill: 'both' })));
+  if (live()) box.style.visibility = '';
 }));
 
-/* ---------- 13 nav ---------- */
-const nav = $('nav'), links = $('links'), menu = $('menu'), under = $('under');
-const anchors = [...links.querySelectorAll('a')];
-const spots = anchors.map(a => document.querySelector(a.hash));
-let here = null, hover = null, lineOn = false;
-const openMenu = on => {
-  links.classList.toggle('open', on);
-  menu.setAttribute('aria-expanded', String(on));
-  if (on) anchors.forEach((a, i) => anim(a, { transform: ['translateY(-24px)', 'none'], clipPath: ['inset(100% 0 0 0)', 'inset(0)'] }, 480, IN, { delay: i * 36, fill: 'backwards' }));
-};
-menu.onclick = () => openMenu(!links.classList.contains('open'));
-links.addEventListener('click', e => { if (e.target.closest('a')) openMenu(false); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && links.classList.contains('open')) { openMenu(false); menu.focus(); } });
-document.addEventListener('click', e => { if (!e.target.closest('.nav')) openMenu(false); });
-/* The line glides between links. From nothing it grows in place instead of flying in from the side. */
-function underline(snap) {
-  const a = hover || here;
-  if (!a) { under.style.transform = under.style.transform.replace(/scaleX\([^)]*\)/, 'scaleX(0)') || 'scaleX(0)'; lineOn = false; return; }
-  const b = links.getBoundingClientRect(), r = a.getBoundingClientRect(), x = r.left - b.left + 16, w = r.width - 32;
-  if (!lineOn || snap) {
-    under.style.transition = 'none';
-    under.style.transform = `translateX(${x}px) scaleX(${lineOn ? w / 100 : 0})`;
-    under.offsetWidth;
-    under.style.transition = '';
-  }
-  lineOn = true;
-  under.style.transform = `translateX(${x}px) scaleX(${w / 100})`;
-}
-anchors.forEach(a => {
-  a.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') { hover = a; underline(); } });
-  a.addEventListener('pointerleave', () => { hover = null; underline(); });
-});
-let scrollRaf = 0;
-function onScroll() {
-  scrollRaf = 0;
-  const y = scrollY, line = innerHeight * .42;
-  nav.classList.toggle('small', y > 24);
-  let now = null;
-  spots.forEach((s, i) => { const r = s.getBoundingClientRect(); if (r.top <= line && r.bottom > line) now = anchors[i]; });
-  if (now !== here) {
-    here = now;
-    anchors.forEach(a => a === now ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
-    underline();
-  }
-  if (y < innerHeight * 1.2) driftApe();
-  if (watched.size) sweep();
-}
-addEventListener('scroll', () => { if (!scrollRaf) scrollRaf = requestAnimationFrame(onScroll); }, { passive: true });
-addEventListener('resize', () => { underline(true); onScroll(); });
-/* The ape sinks a little slower than the page. His lower edge stays behind the board. */
-const driftApe = drift($('hero'), x => {
-  const s = calm.matches ? 0 : Math.max(0, Math.min(90, scrollY * .13));
-  $('apeDrift').style.transform = `translate(${x * 6}px,${s}px)`;
-});
+/* popup */
+const soon = $('soon');
+$$('[data-soon]').forEach(b => b.onclick = () => { soon.showModal(); anim(soon, { clipPath: ['polygon(-10% -10%,-10% -10%,-30% 115%,-30% 115%)', 'polygon(-10% -10%,140% -10%,120% 115%,-30% 115%)'], transform: ['translateX(-60px)', 'none'] }, 480); });
+const shutSoon = () => anim(soon, { clipPath: ['polygon(-10% -10%,140% -10%,120% 115%,-10% 115%)', 'polygon(140% -10%,140% -10%,120% 115%,120% 115%)'] }, 190, OUT).then(() => soon.close());
+$('soonX').onclick = shutSoon;
+soon.addEventListener('cancel', e => { e.preventDefault(); shutSoon(); });
+soon.addEventListener('click', e => { if (e.target === soon) shutSoon(); });
 
-/* ---------- 14 start ---------- */
-async function start() {
-  await Promise.race([Promise.all([document.fonts.load('40px Anton'), document.fonts.load('600 20px "Barlow Condensed"'), document.fonts.load('700 20px "Barlow Condensed"')]).catch(() => {}), wait(1500)]);
-  document.querySelectorAll('[data-rise]').forEach(splitRise);
-  document.querySelectorAll('[data-lines]').forEach(splitLines);
-  play(0);
-  drawArena(0, 1, true);
-  drawBall(1, 0);
-  drawRoom(0, 1, true);
-  drawPose(0);
-  drawGear(0);
-  groups.forEach(f => f());
-  onScroll();
-  window.neoReady = true;
-  await Promise.race([ready($('ape')), wait(900)]);
-  reveal($('hero'));
-  watched.forEach(b => seen.observe(b));
-  setInterval(() => { if (watched.size) sweep(); }, 1000);
-  /* the other clips get their first frame ready once the page is quiet */
-  setTimeout(() => [1, 2].forEach(i => { load(i); vids[i].v.preload = 'metadata'; }), 2500);
+/* The hero ape leans with the mouse, slowly, and settles back. */
+if (matchMedia('(hover:hover) and (pointer:fine)').matches && !calm.matches) {
+  const ape = $('heroApe').firstElementChild;
+  let tx = 0, ty = 0, x = 0, y = 0, raf = 0;
+  const run = () => {
+    x += (tx - x) * .08; y += (ty - y) * .08;
+    ape.style.transform = `translate(${x * -16}px,${y * -10}px)`;
+    raf = Math.abs(tx - x) + Math.abs(ty - y) > .002 ? requestAnimationFrame(run) : 0;
+  };
+  $('top').firstElementChild.addEventListener('pointermove', e => { tx = e.clientX / innerWidth * 2 - 1; ty = e.clientY / innerHeight * 2 - 1; raf = raf || requestAnimationFrame(run); });
 }
-start();
+
+document.fonts.load('100px Anton').then(() => {
+  near('arenas', () => drawArena(0, cam));
+  near('balls', () => drawBall(0));
+  near('lodge', () => drawRoom(0));
+  near('pfp', () => { drawPfp(); $$('#drops canvas').forEach((c, i) => c.getContext('2d').drawImage(backdrop(i), 0, 110, S, S * 220 / 300, 0, 0, 300, 220)); });
+});
+let sizing;
+addEventListener('resize', () => { clearTimeout(sizing); sizing = setTimeout(() => {
+  markNav();
+  if (arena >= 0) { layPanels(); fitArena(); }
+  if (ball >= 0) fitBall();
+}, 80); });
+showClip(0);
