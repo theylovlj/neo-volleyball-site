@@ -581,7 +581,10 @@ box.addEventListener('click', e => {
   const outside = e.target === box && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
   if (outside || e.target.closest('[data-close]')) closeSoon();
 });
-document.querySelectorAll('[data-soon]').forEach(b => b.addEventListener('click', () => openSoon(b.dataset.soon)));
+document.querySelectorAll('[data-soon]').forEach(b => b.addEventListener('click', () => {
+  if (b.dataset.soon === 'discord') window.open('https://discord.gg/7DsqPawPYX', '_blank', 'noopener,noreferrer');
+  else openSoon(b.dataset.soon);
+}));
 
 /* ---------- 13 nav ---------- */
 const nav = $('nav'), links = $('links'), menu = $('menu'), under = $('under');
